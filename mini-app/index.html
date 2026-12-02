@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ru" data-type="place" data-view="shop">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Магазин продуктов с доставкой и самовывозом.">
+  <meta name="theme-color" content="#f8f6ef">
+  <meta name="page-type" content="place">
+  <meta name="site-kind" content="other">
+  <meta name="page-kind" content="place">
+  <title>Магазин</title>
+  <link rel="icon" href="assets/mark.svg?v=6" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css?v=6">
+  <script defer src="catalog.js?v=2"></script>
+  <script defer src="app.js?v=5"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-basket" viewBox="0 0 24 24"><path d="M3 10h18l-2 9a1 1 0 0 1-1 .8H6a1 1 0 0 1-1-.8L3 10Zm4 0 4-6m6 6-4-6M9 13l.5 4m5.5-4-.5 4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h12v11H3zM15 10h4l3 3v4h-3m-4 0h-4"/><circle cx="8" cy="17" r="2"/><circle cx="18" cy="17" r="2"/></symbol>
+    <symbol id="i-shop" viewBox="0 0 24 24"><path d="M4 10v10h16V10M3 10l2-6h14l2 6H3Zm6 10v-6h6v6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M5 4h14v16l-3.5-2-3.5 2-3.5-2L5 20V4Zm4 5h6m-6 4h6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 11v5m0-8h.01"/></symbol>
+    <!-- Category icons by Lucide, revision 112d063fbdd460e903e6517e6b28d1aa33857310. See assets/lucide-license.txt. -->
+    <symbol id="i-category-milk" viewBox="0 0 24 24"><path d="M8 2h8" /><path d="M9 2v2.789a4 4 0 0 1-.672 2.219l-.656.984A4 4 0 0 0 7 10.212V20a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-9.789a4 4 0 0 0-.672-2.219l-.656-.984A4 4 0 0 1 15 4.788V2" /><path d="M7 15a6.47 6.47 0 0 1 5 0 6.47 6.47 0 0 0 5 0" /></symbol>
+    <symbol id="i-category-beef" viewBox="0 0 24 24"><path d="M16.4 13.7A6.5 6.5 0 1 0 6.28 6.6c-1.1 3.13-.78 3.9-3.18 6.08A3 3 0 0 0 5 18c4 0 8.4-1.8 11.4-4.3" /><path d="m18.5 6 1.754 3.5a6.48 6.48 0 0 1-1.854 8.2C15.4 20.2 11 22 7 22a3 3 0 0 1-2.68-1.66L2.4 16.5" /><circle cx="12.5" cy="8.5" r="2.5" /></symbol>
+    <symbol id="i-category-fish" viewBox="0 0 24 24"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6s6.06 2.54 7 6c-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6" /><path d="M18 12v.5" /><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86" /><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33" /><path d="M10.46 7.26C10.2 5.88 9.17 4.24 8 3h5.8a2 2 0 0 1 1.98 1.67l.23 1.4" /><path d="m16.01 17.93-.23 1.4A2 2 0 0 1 13.8 21H9.5a5.96 5.96 0 0 0 1.49-3.98" /></symbol>
+    <symbol id="i-category-croissant" viewBox="0 0 24 24"><path d="M10.2 18H4.774a1.5 1.5 0 0 1-1.352-.97 11 11 0 0 1 .132-6.487" /><path d="M18 10.2V4.774a1.5 1.5 0 0 0-.97-1.352 11 11 0 0 0-6.486.132" /><path d="M18 5a4 3 0 0 1 4 3 2 2 0 0 1-2 2 10 10 0 0 0-5.139 1.42" /><path d="M5 18a3 4 0 0 0 3 4 2 2 0 0 0 2-2 10 10 0 0 1 1.42-5.14" /><path d="M8.709 2.554a10 10 0 0 0-6.155 6.155 1.5 1.5 0 0 0 .676 1.626l9.807 5.42a2 2 0 0 0 2.718-2.718l-5.42-9.807a1.5 1.5 0 0 0-1.626-.676" /></symbol>
+    <symbol id="i-category-apple" viewBox="0 0 24 24"><path d="M12 6.528V3a1 1 0 0 1 1-1" /><path d="M18.237 21A15 15 0 0 0 22 11a6 6 0 0 0-10-4.472A6 6 0 0 0 2 11a15.1 15.1 0 0 0 3.763 10 3 3 0 0 0 3.648.648 5.5 5.5 0 0 1 5.178 0A3 3 0 0 0 18.237 21" /></symbol>
+    <symbol id="i-category-wheat" viewBox="0 0 24 24"><path d="M2 22 16 8" /><path d="M3.47 12.53 5 11l1.53 1.53a3.5 3.5 0 0 1 0 4.94L5 19l-1.53-1.53a3.5 3.5 0 0 1 0-4.94" /><path d="M7.47 8.53 9 7l1.53 1.53a3.5 3.5 0 0 1 0 4.94L9 15l-1.53-1.53a3.5 3.5 0 0 1 0-4.94" /><path d="M11.47 4.53 13 3l1.53 1.53a3.5 3.5 0 0 1 0 4.94L13 11l-1.53-1.53a3.5 3.5 0 0 1 0-4.94" /><path d="M20 2h2v2a4 4 0 0 1-4 4h-2V6a4 4 0 0 1 4-4" /><path d="M11.47 17.47 13 19l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L5 19l1.53-1.53a3.5 3.5 0 0 1 4.94 0" /><path d="M15.47 13.47 17 15l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L9 15l1.53-1.53a3.5 3.5 0 0 1 4.94 0" /><path d="M19.47 9.47 21 11l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L13 11l1.53-1.53a3.5 3.5 0 0 1 4.94 0" /></symbol>
+    <symbol id="i-category-candy" viewBox="0 0 24 24"><path d="M10 7v10.9" /><path d="M14 6.1V17" /><path d="M16 7V3a1 1 0 0 1 1.707-.707 2.5 2.5 0 0 0 2.152.717 1 1 0 0 1 1.131 1.131 2.5 2.5 0 0 0 .717 2.152A1 1 0 0 1 21 8h-4" /><path d="M16.536 7.465a5 5 0 0 0-7.072 0l-2 2a5 5 0 0 0 0 7.07 5 5 0 0 0 7.072 0l2-2a5 5 0 0 0 0-7.07" /><path d="M8 17v4a1 1 0 0 1-1.707.707 2.5 2.5 0 0 0-2.152-.717 1 1 0 0 1-1.131-1.131 2.5 2.5 0 0 0-.717-2.152A1 1 0 0 1 3 16h4" /></symbol>
+    <symbol id="i-category-cup-soda" viewBox="0 0 24 24"><path d="m6 8 1.75 12.28a2 2 0 0 0 2 1.72h4.54a2 2 0 0 0 2-1.72L18 8" /><path d="M5 8h14" /><path d="M7 15a6.47 6.47 0 0 1 5 0 6.47 6.47 0 0 0 5 0" /><path d="m12 8 1-6h2" /></symbol>
+    <symbol id="i-category-cooking-pot" viewBox="0 0 24 24"><path d="M2 12h20" /><path d="M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8" /><path d="m4 8 16-4" /><path d="m8.86 6.78-.45-1.81a2 2 0 0 1 1.45-2.43l1.94-.48a2 2 0 0 1 2.43 1.46l.45 1.8" /></symbol>
+    <symbol id="i-category-popcorn" viewBox="0 0 24 24"><path d="M18 8a2 2 0 0 0 0-4 2 2 0 0 0-4 0 2 2 0 0 0-4 0 2 2 0 0 0-4 0 2 2 0 0 0 0 4" /><path d="M10 22 9 8" /><path d="m14 22 1-14" /><path d="M20 8c.5 0 .9.4.8 1l-2.6 12c-.1.5-.7 1-1.2 1H7c-.6 0-1.1-.4-1.2-1L3.2 9c-.1-.6.3-1 .8-1Z" /></symbol>
+    <symbol id="i-category-spray-can" viewBox="0 0 24 24"><path d="m12 19 8-3" /><path d="M14 6h-2" /><path d="M18 8.172V5a1 1 0 0 0-1-1h-2a1 1 0 0 0-1 1v3.172" /><path d="m20 11-8 3" /><path d="M20 20a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-9a3 3 0 0 1 3-3h2a3 3 0 0 1 3 3z" /><path d="M4 10h.01" /><path d="M4 2h.01" /><path d="M4 6h.01" /><path d="M8 4h.01" /><path d="M8 8h.01" /></symbol>
+  </svg>
+
+  <header class="topbar shell" data-enter>
+    <h1>Магазин</h1>
+    <button id="about-button" class="icon-button" type="button" aria-label="О магазине">
+      <svg class="icon"><use href="#i-info"></use></svg>
+    </button>
+  </header>
+
+  <main class="shell main">
+    <section id="shop-view" aria-label="Магазин">
+      <div class="shop-controls">
+        <div class="segmented" id="fulfillment" role="group" aria-label="Способ получения" data-mode="delivery">
+          <span class="segment-slide" aria-hidden="true"></span>
+          <button type="button" data-mode="delivery" aria-pressed="true"><svg class="icon"><use href="#i-truck"></use></svg> Доставка</button>
+          <button type="button" data-mode="pickup" aria-pressed="false"><svg class="icon"><use href="#i-shop"></use></svg> Самовывоз</button>
+        </div>
+        <label class="search">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+          <input id="search" type="search" placeholder="Поиск по каталогу" aria-label="Поиск по каталогу">
+        </label>
+      </div>
+      <div class="categories" id="categories" role="group" aria-label="Категории товаров"></div>
+      <div class="section-head">
+        <h2 id="catalog-title">Каталог</h2>
+        <label id="subcategory-control" class="subcategory" hidden>
+          <span class="sr-only">Подкатегория</span><select id="subcategory"></select>
+        </label>
+        <span id="result-count" class="sr-only" aria-live="polite"></span>
+      </div>
+      <div id="catalog" class="catalog" aria-labelledby="catalog-title"></div>
+      <button id="load-more" class="button secondary more" type="button" hidden>Показать ещё <svg class="icon"><use href="#i-arrow"></use></svg></button>
+    </section>
+
+    <section id="orders-view" class="inner-view" hidden>
+      <h2>Заказы</h2>
+      <div id="orders"></div>
+    </section>
+    <section id="reviews-view" class="inner-view" hidden>
+      <h2>Отзывы</h2>
+      <form id="review-form" class="panel review-form">
+        <fieldset>
+          <legend>Как вам магазин?</legend>
+          <div class="stars" id="rating"></div>
+        </fieldset>
+        <label for="review-text">Ваш отзыв</label>
+        <textarea id="review-text" name="review" placeholder="Что понравилось или что улучшить?" maxlength="1000" rows="4" required></textarea>
+        <button class="button primary" type="submit">Оставить отзыв</button>
+      </form>
+      <div id="reviews"></div>
+    </section>
+  </main>
+
+  <footer class="dock">
+    <nav class="tabs shell" aria-label="Разделы">
+      <button data-view="shop" type="button" aria-current="page"><span class="tab-icon"><svg class="icon"><use href="#i-grid"></use></svg></span>Каталог</button>
+      <button id="open-cart" type="button" aria-haspopup="dialog">
+        <span class="tab-icon"><svg class="icon"><use href="#i-basket"></use></svg><span id="cart-count" class="cart-count" hidden></span></span>
+        <span id="cart-label">Корзина</span><strong id="cart-total" hidden></strong>
+      </button>
+      <button data-view="orders" type="button"><span class="tab-icon"><svg class="icon"><use href="#i-receipt"></use></svg></span>Заказы</button>
+      <button data-view="reviews" type="button"><span class="tab-icon"><svg class="icon"><use href="#i-star"></use></svg></span>Отзывы</button>
+    </nav>
+  </footer>
+
+  <dialog id="cart-dialog" class="sheet" closedby="any" aria-labelledby="sheet-title">
+    <div class="sheet-head">
+      <h1 id="sheet-title">Корзина</h1>
+      <form method="dialog"><button class="icon-button" value="close" aria-label="Закрыть" autofocus><svg class="icon"><use href="#i-close"></use></svg></button></form>
+    </div>
+    <div id="sheet-content"></div>
+  </dialog>
+  <dialog id="about-dialog" class="sheet" closedby="any" aria-labelledby="about-title">
+    <div class="sheet-head">
+      <h1 id="about-title">О магазине</h1>
+      <form method="dialog"><button class="icon-button" value="close" aria-label="Закрыть" autofocus><svg class="icon"><use href="#i-close"></use></svg></button></form>
+    </div>
+    <p>Продукты с доставкой и самовывозом.</p>
+    <p class="muted">Учебный прототип. Заказы, оплата и отзывы сохраняются только в этом приложении.</p>
+  </dialog>
+  <div id="announcement" class="sr-only" aria-live="polite"></div>
+</body>
+</html>
