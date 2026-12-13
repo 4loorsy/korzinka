@@ -1,0 +1,45 @@
+name: Publish Mini App to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["mini-app/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/configure-pages@v5
+      - name: Configure public API address
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from urllib.parse import urlparse
+          url = os.environ.get("API_BASE_URL", "").strip().rstrip("/")
+          if url and (urlparse(url).scheme != "https" or not urlparse(url).netloc):
+              raise SystemExit("API_BASE_URL must be an HTTPS URL")
+          Path("mini-app/config.js").write_text("window.KORZINKA_CONFIG = " + json.dumps({"apiBaseUrl": url}) + ";\n")
+          PY
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: mini-app
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v4

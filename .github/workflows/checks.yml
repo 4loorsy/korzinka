@@ -1,0 +1,15 @@
+name: Check integration
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.lock pytest
+      - run: python -m pytest -q
+      - run: node --check mini-app/app.js

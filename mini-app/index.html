@@ -12,7 +12,8 @@
   <link rel="icon" href="assets/mark.svg?v=6" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css?v=6">
   <script defer src="catalog.js?v=2"></script>
-  <script defer src="app.js?v=5"></script>
+  <script defer src="config.js?v=1"></script>
+  <script defer src="app.js?v=6"></script>
 </head>
 <body>
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -81,6 +82,7 @@
     </section>
     <section id="reviews-view" class="inner-view" hidden>
       <h2>Отзывы</h2>
+      <p class="muted">Отзыв здесь сохраняется на устройстве. Для публикации в канале оставьте отзыв через чат бота.</p>
       <form id="review-form" class="panel review-form">
         <fieldset>
           <legend>Как вам магазин?</legend>
@@ -119,7 +121,7 @@
       <form method="dialog"><button class="icon-button" value="close" aria-label="Закрыть" autofocus><svg class="icon"><use href="#i-close"></use></svg></button></form>
     </div>
     <p>Продукты с доставкой и самовывозом.</p>
-    <p class="muted">Учебный прототип. Заказы, оплата и отзывы сохраняются только в этом приложении.</p>
+    <p class="muted">Заказы из мини-апки передаются магазину в Telegram. Онлайн-оплата в мини-апке не выполняется.</p>
   </dialog>
   <div id="announcement" class="sr-only" aria-live="polite"></div>
 </body>

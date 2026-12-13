@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
-SOURCE = APP.parent / "Код для запуска.py"
+SOURCE = APP.parent / "bot.py"
 tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
 assignments = {
     node.targets[0].id: node.value

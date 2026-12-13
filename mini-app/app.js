@@ -17,7 +17,7 @@ const escape = text => String(text).replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[char]);
 
-const key = "korzinka-demo-v1";
+const key = "korzinka-cart-v2";
 function load() {
   try {
     return JSON.parse(localStorage.getItem(key)) || {};
@@ -28,7 +28,12 @@ function load() {
 const saved = load();
 const cart = new Map(Object.entries(saved.cart || {}).filter(([id, count]) =>
   byId.has(id) && Number.isInteger(count) && count > 0 && count <= 99));
-const orders = Array.isArray(saved.orders) ? saved.orders.filter(order => order?.id) : [];
+const orders = [];
+let pendingSubmission = saved.pendingSubmission || null;
+let checkoutDraft = saved.checkoutDraft || null;
+let ordersError = "";
+let ordersLoading = false;
+let ordersLoaded = false;
 let review = saved.review || null;
 let mode = saved.mode === "pickup" ? "pickup" : "delivery";
 let view = "shop";
@@ -43,7 +48,7 @@ const cartDialog = $("#cart-dialog");
 
 function save() {
   try {
-    localStorage.setItem(key, JSON.stringify({cart: Object.fromEntries(cart), orders, review, mode}));
+    localStorage.setItem(key, JSON.stringify({cart: Object.fromEntries(cart), review, mode, pendingSubmission, checkoutDraft}));
   } catch {
     // The current session still works if browser storage is unavailable.
   }
@@ -212,6 +217,7 @@ function updateMode(next, feedback = true) {
 }
 
 function openSheet() {
+  if (paying) return;
   sheetView = "cart";
   renderSheet();
   cartDialog.showModal();
@@ -240,23 +246,32 @@ function renderSheet() {
   }
   if (sheetView === "checkout") {
     title.textContent = "Оформление";
-    content.innerHTML = '<form id="checkout-form" class="checkout"><fieldset><legend>Получение заказа</legend>' +
+    content.innerHTML = '<form id="checkout-form" class="checkout" aria-labelledby="sheet-title" method="post" action="/api/orders"><fieldset><legend>Получение заказа</legend>' +
       '<label class="rate"><input type="radio" name="fulfillment" value="delivery"' + (mode === "delivery" ? " checked" : "") +
       '> Доставка</label><label class="rate"><input type="radio" name="fulfillment" value="pickup"' +
       (mode === "pickup" ? " checked" : "") + '> Самовывоз</label></fieldset>' +
       '<fieldset id="address"><legend>Адрес доставки</legend><div class="address-grid">' +
-      '<label class="address-field">Город<input name="city" autocomplete="address-level2" placeholder="Санкт-Петербург" maxlength="80"></label>' +
+      '<label class="address-field">Город (обязательно)<input name="city" autocomplete="address-level2" placeholder="Санкт-Петербург" maxlength="80"></label>' +
       '<label class="address-field">Индекс<input name="postal" autocomplete="postal-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="190000"></label>' +
-      '<label class="address-field wide">Улица и дом<input name="street" autocomplete="address-line1" maxlength="160" placeholder="Название улицы, дом"></label></div></fieldset>' +
+      '<label class="address-field wide">Улица и дом (обязательно)<input name="street" autocomplete="address-line1" maxlength="160" placeholder="Название улицы, дом"></label></div></fieldset>' +
       '<fieldset id="shipping-rates"><legend>Тариф доставки</legend>' + rates.map((rate, index) =>
         '<label class="rate"><input type="radio" name="shipping" value="' + rate.id +
         '"' + (index === rates.length - 1 ? " checked" : "") + '> ' + escape(rate.title) +
         '<strong>' + money(rate.price) + '</strong></label>').join("") + '</fieldset>' +
-      '<p class="total-line">К оплате <strong id="checkout-total"></strong></p>' +
-      '<p class="muted">Демооплата. Банковская карта не нужна.</p>' +
-      '<button class="button primary" type="submit">Оплатить в демо</button>' +
+      '<p class="total-line">Итого <strong id="checkout-total"></strong></p>' +
+      '<p class="muted">Заказ будет отправлен в Telegram магазину. Онлайн-оплата не выполняется.</p><p id="checkout-error" role="alert" tabindex="-1"></p>' +
+      '<button class="button primary" type="submit">Отправить заказ</button>' +
       '<button class="text-button" type="button" data-return-cart>Вернуться к корзине</button></form>';
     const form = $("#checkout-form");
+    if (checkoutDraft) {
+      for (const name of ["city", "postal", "street"]) form.elements[name].value = checkoutDraft[name] || "";
+      const shipping = form.querySelector('input[name="shipping"][value="' + CSS.escape(checkoutDraft.shipping || "") + '"]');
+      if (shipping) shipping.checked = true;
+    }
+    form.addEventListener("input", () => {
+      checkoutDraft = Object.fromEntries(["city", "postal", "street", "shipping"].map(name => [name, form.elements[name].value || ""]));
+      save();
+    });
     form.addEventListener("change", event => {
       if (event.target.name === "fulfillment") updateMode(event.target.value);
       syncCheckout();
@@ -267,8 +282,9 @@ function renderSheet() {
   }
   const order = orders[0];
   title.textContent = "Заказ оформлен";
-  content.innerHTML = '<div class="success-mark">' + icon("check") + '</div><p>Демооплата принята. Заказ № ' +
-    escape(order.id) + ' появился в разделе «Заказы».</p><div class="sheet-actions">' +
+  content.innerHTML = '<div class="success-mark">' + icon("check") + '</div><p>Заказ № ' +
+    escape(order.id) + ' отправлен в Telegram магазину. Онлайн-оплата не выполнялась.</p>' +
+    (order.customerNotified === false ? '<p class="muted">Не удалось отправить копию вам в личный чат. Заказ уже получен магазином. Нажмите /start в боте для будущих уведомлений.</p>' : "") + '<div class="sheet-actions">' +
     '<button class="button primary" type="button" data-view="orders">Смотреть заказ ' + icon("arrow") +
     '</button></div>';
 }
@@ -288,7 +304,34 @@ function syncCheckout() {
   $("#checkout-total").textContent = money(totals().amount + (activeRate()?.price || 0));
 }
 
-function placeOrder(event) {
+async function api(path, options = {}) {
+  const initData = telegram?.initData;
+  if (!initData) throw new Error("Чтобы отправить заказ, откройте магазин через Telegram-бота.");
+  const apiBase = (window.KORZINKA_CONFIG?.apiBaseUrl || "").replace(/\/$/, "");
+  if (!apiBase && location.hostname.endsWith(".github.io")) {
+    throw new Error("Оформление временно недоступно. Магазин ещё подключает приём заказов.");
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+  try {
+    const response = await fetch(apiBase + path, {
+      ...options, signal: controller.signal,
+      headers: {"Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...options.headers},
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Не удалось выполнить запрос. Попробуйте позже.");
+    return result;
+  } catch (error) {
+    if (error instanceof TypeError || error.name === "AbortError" || error instanceof SyntaxError) {
+      throw new Error("Нет ответа сервера. Корзина сохранена. Проверьте раздел «Заказы» и повторите отправку, не меняя корзину.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function placeOrder(event) {
   event.preventDefault();
   if (paying || !cart.size) return;
   const form = event.currentTarget;
@@ -296,49 +339,94 @@ function placeOrder(event) {
   if (mode === "delivery") {
     for (const name of ["city", "street"]) {
       const field = form.elements[name];
-      if (!String(values.get(name)).trim()) {
+      if (!String(values.get(name) || "").trim()) {
         field.value = "";
         field.reportValidity();
         return;
       }
     }
   }
-  paying = true;
-  const inventory = [...cart].map(([id, quantity]) => ({name: byId.get(id).invoice, quantity}));
-  const rate = activeRate();
-  let id;
-  do { id = String(10000000 + Math.floor(Math.random() * 90000000)); }
-  while (orders.some(order => order.id === id));
-  const order = {
-    id, items: inventory, date: Date.now(), accepted: false,
-    amount: totals().amount + (rate?.price || 0),
-    fulfillment: rate?.title || "Самовывоз",
-    address: rate ? ["postal", "city", "street"].map(name => String(values.get(name) || "").trim()).filter(Boolean).join(", ") : "",
+  const errorBox = $("#checkout-error");
+  errorBox.textContent = "";
+  const payload = {
+    items: [...cart].map(([id, quantity]) => ({id, quantity})), mode,
+    shippingId: activeRate()?.id || null,
+    address: Object.fromEntries(["postal", "city", "street"].map(name => [name, String(values.get(name) || "").trim()])),
   };
-  orders.unshift(order);
-  cart.clear();
+  // Reuse the key after network failures and page reloads, scoped to this Telegram user.
+  const fingerprint = JSON.stringify([telegram?.initDataUnsafe?.user?.id, payload]);
+  if (pendingSubmission?.fingerprint !== fingerprint) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    pendingSubmission = {fingerprint, key: [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("")};
+  }
   save();
-  renderCatalog();
-  renderTotals();
-  sheetView = "success";
-  renderSheet();
-  paying = false;
-  telegram?.HapticFeedback?.notificationOccurred("success");
-  $("#sheet-content button").focus({preventScroll: true});
+  paying = true;
+  const button = form.querySelector('[type="submit"]');
+  const controls = [...form.elements].map(control => [control, control.disabled]);
+  for (const [control] of controls) control.disabled = true;
+  form.setAttribute("aria-busy", "true");
+  button.textContent = "Отправляем заказ…";
+  try {
+    const {order} = await api("/api/orders", {
+      method: "POST", headers: {"Idempotency-Key": pendingSubmission.key}, body: JSON.stringify(payload),
+    });
+    orders.splice(0, orders.length, order, ...orders.filter(item => item.id !== order.id));
+    cart.clear();
+    pendingSubmission = null;
+    checkoutDraft = null;
+    save();
+    renderCatalog();
+    renderTotals();
+    sheetView = "success";
+    renderSheet();
+    announce("Заказ отправлен магазину");
+    telegram?.HapticFeedback?.notificationOccurred("success");
+    if (cartDialog.open) $("#sheet-content button").focus({preventScroll: true});
+  } catch (error) {
+    errorBox.textContent = error.message;
+    if (cartDialog.open) errorBox.focus({preventScroll: true});
+  } finally {
+    paying = false;
+    form.removeAttribute("aria-busy");
+    for (const [control, disabled] of controls) control.disabled = disabled;
+    button.textContent = "Отправить заказ";
+  }
 }
 
 function renderOrders() {
-  $("#orders").innerHTML = orders.length ? orders.map(order =>
+  if (!ordersLoaded && !ordersError && !orders.length) {
+    $("#orders").innerHTML = '<p class="message" role="status">Загружаем заказы…</p>';
+    return;
+  }
+  const notice = ordersError ? '<p class="message" role="alert">' + escape(ordersError) +
+    (orders.length ? ' Статусы могут быть устаревшими.' : '') +
+    '</p><button class="button secondary" type="button" data-refresh-orders>Повторить загрузку</button>' : "";
+  $("#orders").innerHTML = notice + (orders.length ? orders.map(order =>
     '<article class="panel order-card"><h2>Заказ № ' + escape(order.id) + '</h2><p class="muted">' +
     date.format(order.date) + '</p><p class="order-detail">' +
     order.items.map(item => escape(item.name) + ' × ' + item.quantity).join(", ") +
     '</p><p class="order-detail">' + escape(order.fulfillment) +
     (order.address ? " · " + escape(order.address) : "") + '</p><p class="order-detail"><strong>' +
-    money(order.amount) + '</strong> · демооплата</p>' +
-    (order.accepted ? '<p class="order-detail muted">Курьер принял заказ</p>' :
-      '<button class="button secondary" type="button" data-accept="' + escape(order.id) +
-      '">Принять заказ · демо курьера</button>') + '</article>').join("")
-    : '<p class="message">Оформленные заказы появятся здесь.</p>';
+    money(order.amount) + '</strong> · не оплачен</p><p class="order-detail muted">' +
+    (order.accepted ? "Заказ принят: " + escape(order.courier || "Курьер") :
+      order.status === "sent" ? "Передан магазину" : "Отправка требует проверки. Уточните у магазина.") + '</p></article>').join("")
+    : ordersError ? "" : '<p class="message">Оформленные заказы появятся здесь.</p>');
+}
+
+async function refreshOrders() {
+  if (ordersLoading) return;
+  ordersLoading = true;
+  try {
+    const result = await api("/api/orders");
+    orders.splice(0, orders.length, ...result.orders);
+    ordersError = "";
+    ordersLoaded = true;
+  } catch (error) {
+    ordersError = error.message;
+  } finally {
+    ordersLoading = false;
+  }
+  if (view === "orders") renderOrders();
 }
 
 $("#rating").innerHTML = Array.from({length: 5}, (_, index) => {
@@ -374,7 +462,7 @@ $("#review-form").addEventListener("submit", event => {
   review = {rating: Number(values.get("rating")), text};
   save();
   renderReview();
-  announce("Отзыв сохранён");
+  announce("Отзыв сохранён на этом устройстве");
   telegram?.HapticFeedback?.notificationOccurred("success");
 });
 
@@ -393,7 +481,7 @@ function setView(next) {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
-  if (view === "orders") renderOrders();
+  if (view === "orders") { renderOrders(); refreshOrders(); }
   if (view === "reviews") renderReview();
   window.scrollTo(0, 0);
   syncBack();
@@ -401,7 +489,8 @@ function setView(next) {
 
 document.addEventListener("click", event => {
   const button = event.target.closest("button");
-  if (!button) return;
+  if (!button || paying) return;
+  if (button.hasAttribute("data-refresh-orders")) refreshOrders();
   if (button.dataset.view) setView(button.dataset.view);
   if (button.dataset.mode) updateMode(button.dataset.mode);
   if (button.dataset.category) setCategory(button.dataset.category);
@@ -424,14 +513,7 @@ document.addEventListener("click", event => {
     renderSheet();
     $("#sheet-content button")?.focus({preventScroll: true});
   }
-  if (button.dataset.accept) {
-    const order = orders.find(item => item.id === button.dataset.accept);
-    if (!order || order.accepted) return;
-    order.accepted = true;
-    save();
-    renderOrders();
-    announce("Курьер принял заказ");
-  }
+
 });
 
 $("#open-cart").addEventListener("click", openSheet);
@@ -488,10 +570,19 @@ if (/tgWebApp/.test(location.hash + location.search)) {
       });
     }
     syncBack();
+    if (view === "orders") refreshOrders();
   };
+  script.onerror = () => announce("Не удалось подключиться к Telegram. Откройте магазин заново.");
   document.head.append(script);
 }
 
 updateMode(mode, false);
 renderCatalog();
 renderTotals();
+
+setInterval(() => {
+  if (view === "orders" && !document.hidden && telegram?.initData) refreshOrders();
+}, 15000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && view === "orders") refreshOrders();
+});
