@@ -17,7 +17,8 @@ const escape = text => String(text).replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[char]);
 
-const key = "korzinka-cart-v2";
+let key = "korzinka-cart-v2";
+let storageOwner = null;
 function load() {
   try {
     return JSON.parse(localStorage.getItem(key)) || {};
@@ -25,7 +26,7 @@ function load() {
     return {};
   }
 }
-const saved = load();
+let saved = load();
 const cart = new Map(Object.entries(saved.cart || {}).filter(([id, count]) =>
   byId.has(id) && Number.isInteger(count) && count > 0 && count <= 99));
 const orders = [];
@@ -43,12 +44,23 @@ let limit = null;
 let sheetView = "cart";
 let telegram;
 let paying = false;
+let account = null;
+let accountLoading = false;
+let accountError = "";
+let workspace = "customer";
+let courierScope = "available";
+let courierBusy = false;
+let courierEpoch = 0;
+const courierData = {available: [], mine: []};
+const courierLoaded = {available: false, mine: false};
+const courierErrors = {available: "", mine: ""};
+const courierRequests = {available: null, mine: null};
 const pageSize = 18;
 const cartDialog = $("#cart-dialog");
 
 function save() {
   try {
-    localStorage.setItem(key, JSON.stringify({cart: Object.fromEntries(cart), review, mode, pendingSubmission, checkoutDraft}));
+    localStorage.setItem(key, JSON.stringify({cart: Object.fromEntries(cart), review, mode, pendingSubmission, checkoutDraft, workspace}));
   } catch {
     // The current session still works if browser storage is unavailable.
   }
@@ -217,7 +229,7 @@ function updateMode(next, feedback = true) {
 }
 
 function openSheet() {
-  if (paying) return;
+  if (paying || workspace !== "customer") return;
   sheetView = "cart";
   renderSheet();
   cartDialog.showModal();
@@ -319,10 +331,18 @@ async function api(path, options = {}) {
       headers: {"Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...options.headers},
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Не удалось выполнить запрос. Попробуйте позже.");
+    if (!response.ok) {
+      const error = new Error(result.error || "Не удалось выполнить запрос. Попробуйте позже.");
+      error.status = response.status;
+      throw error;
+    }
     return result;
   } catch (error) {
     if (error instanceof TypeError || error.name === "AbortError" || error instanceof SyntaxError) {
+      if (path.startsWith("/api/courier")) {
+        throw new Error("Нет ответа сервера. Проверьте раздел «Мои доставки» перед повторным действием.");
+      }
+      if (path === "/api/me") throw new Error("Не удалось связаться с магазином. Попробуйте войти ещё раз позже.");
       throw new Error("Нет ответа сервера. Корзина сохранена. Проверьте раздел «Заказы» и повторите отправку, не меняя корзину.");
     }
     throw error;
@@ -408,7 +428,8 @@ function renderOrders() {
     '</p><p class="order-detail">' + escape(order.fulfillment) +
     (order.address ? " · " + escape(order.address) : "") + '</p><p class="order-detail"><strong>' +
     money(order.amount) + '</strong> · не оплачен</p><p class="order-detail muted">' +
-    (order.accepted ? "Заказ принят: " + escape(order.courier || "Курьер") :
+    (order.status === "completed" ? (order.mode === "pickup" ? "Заказ выдан" : "Заказ доставлен") :
+      order.accepted ? "Заказ принят: " + escape(order.courier || "Курьер") :
       order.status === "sent" ? "Передан магазину" : "Отправка требует проверки. Уточните у магазина.") + '</p></article>').join("")
     : ordersError ? "" : '<p class="message">Оформленные заказы появятся здесь.</p>');
 }
@@ -466,13 +487,251 @@ $("#review-form").addEventListener("submit", event => {
   telegram?.HapticFeedback?.notificationOccurred("success");
 });
 
+function bindAccountStorage(id) {
+  if (storageOwner === id) return false;
+  const migrating = storageOwner === null;
+  const guest = {cart: Object.fromEntries(cart), review, mode, pendingSubmission, checkoutDraft};
+  key = "korzinka-account-v1:" + id;
+  const stored = load();
+  saved = Object.keys(stored).length ? stored : migrating ? guest : {};
+  storageOwner = id;
+  cart.clear();
+  for (const [productId, count] of Object.entries(saved.cart || {})) {
+    if (byId.has(productId) && Number.isInteger(count) && count > 0 && count <= 99) cart.set(productId, count);
+  }
+  pendingSubmission = saved.pendingSubmission || null;
+  checkoutDraft = saved.checkoutDraft || null;
+  review = saved.review || null;
+  mode = saved.mode === "pickup" ? "pickup" : "delivery";
+  orders.length = 0;
+  ordersLoaded = false;
+  ordersError = "";
+  courierEpoch++;
+  for (const scope of ["available", "mine"]) {
+    courierData[scope] = [];
+    courierLoaded[scope] = false;
+    courierErrors[scope] = "";
+  }
+  if (migrating) {
+    try { localStorage.removeItem("korzinka-cart-v2"); } catch { /* Storage is optional. */ }
+  }
+  updateMode(mode, false);
+  renderCatalog();
+  renderTotals();
+  return true;
+}
+
+function renderProfile() {
+  const content = $("#profile");
+  if (!account) {
+    const loading = accountLoading || (!telegram && /tgWebApp/.test(location.hash + location.search) && !accountError);
+    content.innerHTML = loading ? '<p class="message" role="status">Подключаем аккаунт Telegram…</p>' :
+      '<div class="panel account-panel"><h3 class="title-2">Войти через Telegram</h3>' +
+      '<p class="body-3">Откройте магазин из бота. Ваш Telegram станет аккаунтом покупателя: корзина и заказы будут доступны только вам.</p>' +
+      (accountError ? '<p role="alert">' + escape(accountError) + '</p>' : '') +
+      '<a class="button primary" href="https://t.me/korzinkashop_bot">Открыть Telegram-бота</a>' +
+      (telegram?.initData ? '<button class="button secondary" type="button" data-refresh-account>Повторить вход</button>' : '') + '</div>';
+    return;
+  }
+  const name = [account.firstName, account.lastName].filter(Boolean).join(" ") || "Пользователь Telegram";
+  const canDeliver = account.roles.includes("courier");
+  content.innerHTML = '<div class="panel account-panel"><h3 class="title-2 account-meta">' + escape(name) + '</h3>' +
+    (account.username ? '<p class="account-meta muted">@' + escape(account.username) + '</p>' : '') +
+    '<p class="workspace-state">Вход через Telegram · ' + (workspace === "courier" ? 'Режим курьера' : 'Режим покупателя') + '</p>' +
+    (accountError ? '<p role="alert">' + escape(accountError) + '</p>' : '') +
+    '<button class="button ' + (workspace === "customer" ? 'primary' : 'secondary') + '" type="button" data-workspace="customer">Магазин покупателя</button>' +
+    (canDeliver ? '<button class="button ' + (workspace === "courier" ? 'primary' : 'secondary') + '" type="button" data-workspace="courier">Кабинет курьера</button>' :
+      '<p class="body-3">Чтобы работать курьером, попросите владельца магазина добавить вас в «Курьерский чат».</p>') +
+    (account.courierAccessError ? '<p role="alert">' + escape(account.courierAccessError) + '</p>' : '') +
+    '<button class="text-button" type="button" data-refresh-account' + (accountLoading ? ' disabled' : '') + '>' +
+    (accountLoading ? 'Проверяем доступ…' : 'Проверить доступ') + '</button>' +
+    (workspace === "customer" ? '<button class="text-button" type="button" data-view="reviews">Оставить отзыв о магазине</button>' : '') + '</div>';
+}
+
+async function refreshAccount() {
+  if (accountLoading || paying || courierBusy) return;
+  accountLoading = true;
+  accountError = "";
+  renderProfile();
+  try {
+    const result = await api("/api/me");
+    account = result.account;
+    const changed = bindAccountStorage(account.id);
+    if (workspace === "courier" && !account.roles.includes("courier")) {
+      setWorkspace("customer");
+      setView("profile");
+    } else if (changed && saved.workspace === "courier" && account.roles.includes("courier")) {
+      setWorkspace("courier");
+    }
+    save();
+  } catch (error) {
+    accountError = error.message;
+    if (error.status === 401) {
+      account = null;
+      courierEpoch++;
+      courierData.available = [];
+      courierData.mine = [];
+      if (workspace === "courier") {
+        workspace = "customer";
+        setView("profile");
+      }
+    }
+  } finally {
+    accountLoading = false;
+    renderProfile();
+    syncNavigation();
+  }
+}
+
+function setWorkspace(next) {
+  if (paying || courierBusy || !["customer", "courier"].includes(next)) return;
+  if (next === "courier" && !account?.roles.includes("courier")) return;
+  workspace = next;
+  save();
+  syncNavigation();
+  const target = next === "courier" ? "courier" : "shop";
+  if (view === target && target === "courier") refreshCourier();
+  else setView(target);
+  announce(next === "courier" ? "Открыт кабинет курьера" : "Открыт магазин покупателя");
+}
+
+function syncNavigation() {
+  $("#customer-nav").hidden = workspace === "courier";
+  $("#courier-nav").hidden = workspace !== "courier";
+  for (const button of document.querySelectorAll('#courier-nav button')) {
+    const selected = view === "profile" ? button.dataset.view === "profile" :
+      view === "courier" && button.dataset.courierNav === courierScope;
+    if (selected) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+}
+
+function chooseCourierScope(scope) {
+  if (courierBusy || !["available", "mine"].includes(scope) || workspace !== "courier") return;
+  courierScope = scope;
+  document.querySelectorAll('input[name="courier-scope"]').forEach(input => { input.checked = input.value === scope; });
+  $("#courier-notice").textContent = "";
+  if (view !== "courier") setView("courier");
+  else { renderCourier(); refreshCourier(); }
+  syncNavigation();
+}
+
+function renderCourier() {
+  const list = $("#courier-orders");
+  const error = courierErrors[courierScope];
+  if (!account?.roles.includes("courier")) {
+    list.innerHTML = '<p class="message" role="alert">' + escape(error || "Доступ курьера нужно подтвердить в аккаунте.") +
+      '</p><button class="button secondary" type="button" data-view="profile">Перейти в аккаунт</button>';
+    return;
+  }
+  const data = courierData[courierScope];
+  if (!courierLoaded[courierScope] && !error) {
+    list.innerHTML = '<p class="message" role="status">Загружаем заказы…</p>';
+    return;
+  }
+  const notice = error ? '<p class="message" role="alert">' + escape(error) +
+    (data.length ? ' Статусы могут быть устаревшими.' : '') + '</p>' : '';
+  list.innerHTML = notice + (data.length ? data.map(order => {
+    const customer = order.customer || {};
+    const status = order.status === "completed" ? (order.mode === "pickup" ? "Заказ выдан" : "Заказ доставлен") :
+      order.status === "accepted" ? "Принят вами" : "Ожидает курьера";
+    return '<article class="panel order-card courier-card"><h3>Заказ № ' + escape(order.id) + '</h3>' +
+      '<p class="muted order-detail">' + date.format(order.date) + ' · ' + status + '</p>' +
+      '<p class="order-detail">Покупатель: ' + escape(customer.name || "Покупатель") + '</p>' +
+      '<ul>' + order.items.map(item => '<li>' + escape(item.name) + ' × ' + item.quantity + '</li>').join('') + '</ul>' +
+      '<p class="order-detail">' + escape(order.fulfillment) + (order.address ? ' · ' + escape(order.address) : '') + '</p>' +
+      '<p class="order-detail"><strong>' + money(order.amount) + '</strong> · не оплачен</p>' +
+      (order.status === "sent" ? '<button class="button primary" type="button" data-courier-accept="' + escape(order.id) + '">Принять заказ</button>' :
+        order.status === "accepted" ? '<button class="button primary" type="button" data-courier-complete="' + escape(order.id) + '">' +
+          (order.mode === "pickup" ? 'Заказ выдан' : 'Заказ доставлен') + '</button>' : '') + '</article>';
+  }).join('') : error ? '' : '<p class="message">' + (courierScope === "available" ?
+    'Свободных заказов пока нет. Новые появятся здесь автоматически.' : 'У вас пока нет доставок. Примите заказ в разделе «Доступные».') + '</p>') +
+    '<button class="button secondary more" type="button" data-refresh-courier>Обновить заказы</button>';
+}
+
+function refreshCourier() {
+  const scope = courierScope;
+  if (!account?.roles.includes("courier")) { renderCourier(); return Promise.resolve(); }
+  if (courierRequests[scope]) return courierRequests[scope];
+  const epoch = courierEpoch;
+  courierRequests[scope] = (async () => {
+    try {
+      const result = await api("/api/courier/orders?scope=" + scope);
+      if (epoch !== courierEpoch) return;
+      courierData[scope] = result.orders;
+      courierLoaded[scope] = true;
+      courierErrors[scope] = "";
+    } catch (error) {
+      if (epoch !== courierEpoch) return;
+      courierErrors[scope] = error.message;
+      if (error.status === 403 || error.status === 401) {
+        courierData.available = [];
+        courierData.mine = [];
+        account.roles = ["customer"];
+      }
+    } finally {
+      courierRequests[scope] = null;
+      if (view === "courier" && !courierBusy) renderCourier();
+    }
+  })();
+  return courierRequests[scope];
+}
+
+async function courierAction(id, action) {
+  if (courierBusy || !account?.roles.includes("courier")) return;
+  courierBusy = true;
+  const notice = $("#courier-notice");
+  notice.textContent = action === "accept" ? "Принимаем заказ…" : "Сохраняем статус…";
+  for (const button of document.querySelectorAll('#courier-orders button')) button.disabled = true;
+  try {
+    await api("/api/courier/orders/" + encodeURIComponent(id) + "/" + action, {method: "POST", body: "{}"});
+    courierEpoch++;
+    courierData.available = courierData.available.filter(order => order.id !== id);
+    await Promise.all(Object.values(courierRequests).filter(Boolean));
+    if (action === "accept") {
+      courierScope = "mine";
+      document.querySelector('input[name="courier-scope"][value="mine"]').checked = true;
+    }
+    await refreshCourier();
+    notice.textContent = action === "accept" ? "Заказ № " + id + " принят. Он в ваших доставках." : "Заказ № " + id + " завершён.";
+    telegram?.HapticFeedback?.notificationOccurred("success");
+  } catch (error) {
+    notice.textContent = error.message;
+    if (error.status === 403 || error.status === 401) {
+      courierData.available = [];
+      courierData.mine = [];
+      account.roles = ["customer"];
+      courierErrors[courierScope] = error.message;
+    } else if (error.status === 409 || error.status === 404) {
+      await refreshCourier();
+    }
+  } finally {
+    courierBusy = false;
+    renderCourier();
+    syncNavigation();
+    notice.focus({preventScroll: true});
+  }
+}
+
+$(".queue-filter").addEventListener("change", event => {
+  if (courierBusy) {
+    event.target.checked = false;
+    document.querySelector('input[name="courier-scope"][value="' + courierScope + '"]').checked = true;
+    return;
+  }
+  chooseCourierScope(event.target.value);
+});
+
 function setView(next) {
+  if (paying || courierBusy) return;
+  if (next === "courier" && (workspace !== "courier" || !account?.roles.includes("courier"))) return;
+  if (["shop", "orders", "reviews"].includes(next) && workspace === "courier") return;
   if (cartDialog.open) cartDialog.close();
   if (view === next) return;
   view = next;
   document.documentElement.dataset.view = view;
   syncTelegramColors();
-  for (const name of ["shop", "orders", "reviews"]) {
+  for (const name of ["shop", "orders", "reviews", "profile", "courier"]) {
     const section = $("#" + name + "-view");
     section.hidden = name !== view;
     section.classList.toggle("view-enter", name === view);
@@ -483,13 +742,22 @@ function setView(next) {
   });
   if (view === "orders") { renderOrders(); refreshOrders(); }
   if (view === "reviews") renderReview();
+  if (view === "profile") renderProfile();
+  if (view === "courier") { renderCourier(); refreshCourier(); }
+  syncNavigation();
   window.scrollTo(0, 0);
   syncBack();
 }
 
 document.addEventListener("click", event => {
   const button = event.target.closest("button");
-  if (!button || paying) return;
+  if (!button || paying || courierBusy) return;
+  if (button.dataset.workspace) setWorkspace(button.dataset.workspace);
+  if (button.hasAttribute("data-refresh-account")) refreshAccount();
+  if (button.hasAttribute("data-refresh-courier")) refreshCourier();
+  if (button.dataset.courierNav) chooseCourierScope(button.dataset.courierNav);
+  if (button.dataset.courierAccept) courierAction(button.dataset.courierAccept, "accept");
+  if (button.dataset.courierComplete) courierAction(button.dataset.courierComplete, "complete");
   if (button.hasAttribute("data-refresh-orders")) refreshOrders();
   if (button.dataset.view) setView(button.dataset.view);
   if (button.dataset.mode) updateMode(button.dataset.mode);
@@ -570,19 +838,28 @@ if (/tgWebApp/.test(location.hash + location.search)) {
       });
     }
     syncBack();
+    refreshAccount();
     if (view === "orders") refreshOrders();
   };
-  script.onerror = () => announce("Не удалось подключиться к Telegram. Откройте магазин заново.");
+  script.onerror = () => {
+    accountError = "Не удалось подключиться к Telegram. Откройте магазин заново.";
+    renderProfile();
+    announce(accountError);
+  };
   document.head.append(script);
 }
 
 updateMode(mode, false);
 renderCatalog();
 renderTotals();
+renderProfile();
+syncNavigation();
 
 setInterval(() => {
   if (view === "orders" && !document.hidden && telegram?.initData) refreshOrders();
+  if (view === "courier" && !document.hidden && !courierBusy) refreshCourier();
 }, 15000);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && view === "orders") refreshOrders();
+  if (!document.hidden && view === "courier") refreshCourier();
 });

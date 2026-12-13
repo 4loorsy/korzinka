@@ -2,6 +2,7 @@ from flask import Flask, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from .auth import validate_init_data
+from .accounts import Accounts
 from .catalog import load_catalog
 from .config import ROOT, Settings
 from .orders import OrderError, OrderService
@@ -15,6 +16,7 @@ def create_app(settings=None, gateway=None):
     service = OrderService(settings.data_dir, load_catalog(), gateway or TelegramGateway(
         settings.bot_token, settings.orders_chat_id))
     app.extensions["orders"] = service
+    accounts = Accounts(service)
 
     def trusted_origin():
         origin = request.headers.get("Origin", "")
@@ -63,10 +65,31 @@ def create_app(settings=None, gateway=None):
     def orders():
         return jsonify(orders=service.list_for(g.user["id"]))
 
+    @app.get("/api/me")
+    def profile():
+        return jsonify(account=accounts.profile(g.user))
+
+    @app.get("/api/courier/orders")
+    def courier_orders():
+        accounts.require_courier(g.user)
+        return jsonify(orders=service.list_for_courier(g.user["id"], request.args.get("scope", "available")))
+
+    @app.post("/api/courier/orders/<order_id>/accept")
+    def accept(order_id):
+        accounts.require_courier(g.user)
+        accounts.remember(g.user)
+        return jsonify(order=service.claim(order_id, g.user))
+
+    @app.post("/api/courier/orders/<order_id>/complete")
+    def complete(order_id):
+        accounts.require_courier(g.user)
+        return jsonify(order=service.complete(order_id, g.user["id"]))
+
     @app.post("/api/orders")
     def submit():
         if not request.is_json:
             return jsonify(error="Ожидается JSON."), 415
+        accounts.remember(g.user)
         order = service.submit(g.user, request.get_json(), request.headers.get("Idempotency-Key"))
         return jsonify(order=order), 201
 

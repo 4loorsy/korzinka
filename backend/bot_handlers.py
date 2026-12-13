@@ -1,7 +1,8 @@
 import logging
 
 from .catalog import load_catalog
-from .orders import OrderService
+from .accounts import Accounts
+from .orders import OrderError, OrderService
 from .telegram import TelegramGateway
 
 logger = logging.getLogger(__name__)
@@ -10,25 +11,25 @@ logger = logging.getLogger(__name__)
 def register_mini_app_handlers(bot, settings):
     gateway = TelegramGateway(settings.bot_token, settings.orders_chat_id)
     service = OrderService(settings.data_dir, load_catalog(), gateway)
+    accounts = Accounts(service)
 
     @bot.callback_query_handler(func=lambda call: bool(call.data) and call.data.startswith("mini_accept|"))
     def accept(call):
         if not call.message or str(call.message.chat.id) != str(settings.orders_chat_id):
             bot.answer_callback_query(call.id, "Принимать заказы можно только в группе магазина.")
             return
-        courier = call.from_user.first_name or str(call.from_user.id)
-        if call.from_user.username:
-            courier += f" (@{call.from_user.username})"
+        user = {"id": call.from_user.id, "first_name": call.from_user.first_name or "",
+                "last_name": call.from_user.last_name or "", "username": call.from_user.username or ""}
         order_id = call.data.split("|", 1)[1]
-        customer_id = service.accept(order_id, courier, call.message.message_id)
-        if customer_id is None:
-            bot.answer_callback_query(call.id, "Заказ уже принят или пока недоступен.")
-            return
-        bot.answer_callback_query(call.id, "Заказ принят")
-        # Persisted status is authoritative even when a follow-up notification fails.
+        def acknowledge():
+            try:
+                bot.answer_callback_query(call.id, "Заказ принят")
+            except Exception:
+                logger.warning("Не удалось подтвердить callback заказа %s", order_id)
         try:
-            bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=None)
-            bot.send_message(settings.orders_chat_id, f"Заказ № {order_id} принят. Курьер: {courier}.")
-        except Exception:
-            logger.warning("Не удалось обновить сообщение принятого заказа %s", order_id)
-        gateway.notify(customer_id, f"Заказ № {order_id} принят. Курьер: {courier}.")
+            accounts.require_courier(user)
+            accounts.remember(user)
+            service.claim(order_id, user, call.message.message_id, after_commit=acknowledge)
+        except OrderError as exc:
+            bot.answer_callback_query(call.id, str(exc)[:180], show_alert=True)
+            return

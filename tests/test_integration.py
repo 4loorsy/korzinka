@@ -29,6 +29,9 @@ class FakeTelegram:
     def __init__(self):
         self.sent, self.notifications, self.failure = [], [], None
         self.can_notify = True
+        self.couriers = set()
+        self.membership_failure = None
+        self.accepted, self.completed = [], []
 
     def send_order(self, order, user):
         self.sent.append((order, user))
@@ -39,6 +42,17 @@ class FakeTelegram:
     def notify(self, user_id, text):
         self.notifications.append((user_id, text))
         return self.can_notify
+
+    def is_courier(self, user_id):
+        if self.membership_failure:
+            raise self.membership_failure
+        return user_id in self.couriers
+
+    def order_accepted(self, order, customer_id, message_id):
+        self.accepted.append((order, customer_id, message_id))
+
+    def order_completed(self, order, customer_id):
+        self.completed.append((order, customer_id))
 
 
 @pytest.fixture

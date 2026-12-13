@@ -44,6 +44,26 @@ h1, h2 { font-weight: 650; line-height: 1.15; letter-spacing: -.035em; }
 .shell { width: min(100% - 32px, 576px); margin-inline: auto; }
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: calc(12px + var(--top-inset)); }
 .topbar h1 { color: var(--green); font-size: 30px; text-wrap: balance; }
+.header-actions { display: flex; align-items: center; gap: 8px; }
+.account-button { padding: 8px 12px; font-size: 14px; }
+.body-3 { font-size: 16px; line-height: 24px; font-weight: 400; }
+.title-2 { font-size: 18px; line-height: 28px; font-weight: 500; }
+.account-panel { display: grid; gap: 12px; }
+.account-panel .button { width: 100%; }
+.account-panel a { text-align: center; text-decoration: none; }
+.account-meta { overflow-wrap: anywhere; }
+.workspace-state { font-size: 14px; line-height: 20px; color: var(--muted); }
+.queue-filter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+.queue-filter label { position: relative; cursor: pointer; }
+.queue-filter span { display: flex; justify-content: center; align-items: center; min-height: 48px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); font-size: 14px; line-height: 20px; }
+.queue-filter input:checked + span { border: 2px solid var(--green); background: var(--soft); padding: 8px 12px; }
+.queue-filter input:focus-visible + span { outline: 2px solid var(--green); outline-offset: 3px; }
+.courier-notice:not(:empty) { margin-bottom: 16px; color: var(--green); }
+.courier-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.courier-card h3 { font-size: 20px; line-height: 28px; font-weight: 600; }
+.courier-card ul { padding-inline-start: 24px; margin-block: 12px; }
+.courier-card li { margin-block: 4px; overflow-wrap: anywhere; }
+.courier-card .button { width: 100%; }
 .icon-button { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: var(--paper); }
 .icon-button:hover { background: var(--soft); }
 .main { padding-bottom: calc(92px + var(--bottom-inset)); }

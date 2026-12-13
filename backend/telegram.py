@@ -52,3 +52,28 @@ class TelegramGateway:
             return True
         except (TelegramRejected, TelegramUncertain):
             return False
+
+    def is_courier(self, user_id):
+        try:
+            member = self.call("getChatMember", {"chat_id": self.chat_id, "user_id": user_id})
+        except TelegramRejected:
+            return False
+        status = member.get("status")
+        return status in ("creator", "administrator", "member") or (status == "restricted" and member.get("is_member") is True)
+
+    def order_accepted(self, order, customer_id, message_id):
+        if message_id:
+            try:
+                self.call("editMessageReplyMarkup", {"chat_id": self.chat_id,
+                          "message_id": message_id, "reply_markup": {"inline_keyboard": []}})
+            except (TelegramRejected, TelegramUncertain):
+                pass
+        text = f"Заказ № {order['id']} принят. Курьер: {order['courier']}."
+        self.notify(self.chat_id, text)
+        self.notify(customer_id, text)
+
+    def order_completed(self, order, customer_id):
+        status = "доставлен" if order["mode"] == "delivery" else "выдан"
+        text = f"Заказ № {order['id']} {status}. Курьер: {order['courier']}."
+        self.notify(self.chat_id, text)
+        self.notify(customer_id, text)
