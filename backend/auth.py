@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl
 def validate_init_data(raw, token, max_age=3600):
     """Verify Telegram's HMAC and timestamp before trusting user identity."""
     try:
-        pairs = parse_qsl(raw, strict_parsing=True)
+        pairs = parse_qsl(raw, strict_parsing=True, keep_blank_values=True)
         fields = dict(pairs)
         if len(pairs) != len(fields):
             raise ValueError()

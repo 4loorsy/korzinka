@@ -518,6 +518,7 @@ function bindAccountStorage(id) {
   updateMode(mode, false);
   renderCatalog();
   renderTotals();
+  if (cartDialog.open && sheetView === "cart") renderSheet();
   return true;
 }
 
@@ -800,7 +801,8 @@ function syncTelegramColors() {
 function syncBack() {
   const back = telegram?.BackButton;
   if (!back) return;
-  if (view !== "shop" || document.querySelector("dialog[open]")) back.show();
+  const home = workspace === "courier" ? "courier" : "shop";
+  if (view !== home || document.querySelector("dialog[open]")) back.show();
   else back.hide();
 }
 
@@ -834,7 +836,7 @@ if (/tgWebApp/.test(location.hash + location.search)) {
       telegram.BackButton.onClick(() => {
         const dialog = document.querySelector("dialog[open]");
         if (dialog) dialog.close();
-        else setView("shop");
+        else setView(workspace === "courier" ? "courier" : "shop");
       });
     }
     syncBack();

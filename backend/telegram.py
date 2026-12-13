@@ -21,7 +21,7 @@ class TelegramGateway:
         except (requests.RequestException, ValueError):
             # Do not expose exceptions containing the token-bearing request URL.
             raise TelegramUncertain("Нет подтверждения от Telegram.") from None
-        if not isinstance(body, dict) or "ok" not in body:
+        if not isinstance(body, dict) or type(body.get("ok")) is not bool:
             raise TelegramUncertain("Некорректный ответ Telegram.")
         if not body["ok"]:
             raise TelegramRejected("Telegram отклонил отправку. Проверьте права бота в группе.")
@@ -42,9 +42,12 @@ class TelegramGateway:
         text = "\n".join(lines)
         if len(text.encode("utf-16-le")) // 2 > 4096:
             raise TelegramRejected("Заказ слишком длинный. Разделите его на два заказа.")
-        return self.call("sendMessage", {"chat_id": self.chat_id, "text": text,
+        message = self.call("sendMessage", {"chat_id": self.chat_id, "text": text,
                          "reply_markup": {"inline_keyboard": [[{"text": "Принять заказ",
-                         "callback_data": f"mini_accept|{order['id']}"}]]}})["message_id"]
+                         "callback_data": f"mini_accept|{order['id']}"}]]}})
+        if not isinstance(message, dict) or type(message.get("message_id")) is not int or message["message_id"] <= 0:
+            raise TelegramUncertain("Нет подтверждения отправки от Telegram.")
+        return message["message_id"]
 
     def notify(self, user_id, text):
         try:
@@ -58,7 +61,10 @@ class TelegramGateway:
             member = self.call("getChatMember", {"chat_id": self.chat_id, "user_id": user_id})
         except TelegramRejected:
             return False
-        status = member.get("status")
+        if not isinstance(member, dict) or member.get("status") not in (
+                "creator", "administrator", "member", "restricted", "left", "kicked"):
+            raise TelegramUncertain("Нет подтверждения статуса курьера от Telegram.")
+        status = member["status"]
         return status in ("creator", "administrator", "member") or (status == "restricted" and member.get("is_member") is True)
 
     def order_accepted(self, order, customer_id, message_id):
