@@ -29,13 +29,15 @@ jobs:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
           python3 - <<'PY'
-          import json, os
+          import json, os, re
           from pathlib import Path
           from urllib.parse import urlparse
           url = os.environ.get("API_BASE_URL", "").strip().rstrip("/")
           if url and (urlparse(url).scheme != "https" or not urlparse(url).netloc):
               raise SystemExit("API_BASE_URL must be an HTTPS URL")
           Path("mini-app/config.js").write_text("window.KORZINKA_CONFIG = " + json.dumps({"apiBaseUrl": url}) + ";\n")
+          index = Path("mini-app/index.html")
+          index.write_text(re.sub(r'config\.js\?v=[^\"]+', 'config.js?v=' + os.environ["GITHUB_RUN_ID"], index.read_text()))
           PY
       - uses: actions/upload-pages-artifact@v4
         with:
