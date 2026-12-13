@@ -1,6 +1,6 @@
 # Корзинка: Mini App и Telegram-бот
 
-Мини-апка публикуется на GitHub Pages. Python API и бот работают на компьютере владельца, доступны через временный HTTPS-туннель Cloudflare. Позже их можно перенести на сервер без изменения логики заказов.
+Мини-апка публикуется на GitHub Pages. Python API и бот работают на компьютере владельца, доступны через временный HTTPS-туннель localhost.run. Позже их можно перенести на сервер без изменения логики заказов.
 
 ## Что объединено
 
@@ -41,19 +41,18 @@
 ./stop-demo.sh
 ```
 
-Компьютер должен оставаться включённым, иметь доступ к интернету и не уходить в сон. При новом запуске туннель меняет адрес, и скрипт автоматически перепубликует конфигурацию Pages. Во время остановки витрина продолжает открываться, но отправка заказа недоступна. Quick Tunnel предназначен для демонстрации, без гарантии доступности.
+Компьютер должен оставаться включённым, иметь доступ к интернету и не уходить в сон. При новом запуске туннель меняет адрес, и скрипт автоматически перепубликует конфигурацию Pages. Во время остановки витрина продолжает открываться, но отправка заказа недоступна. Бесплатный туннель предназначен для демонстрации, без гарантии доступности.
 
 Логи находятся в `data/api.log`, `data/bot.log`, `data/tunnel.log`. Текущий публичный адрес и PID запуска — в `data/demo-state.json`. Одновременно запускайте только один экземпляр polling-бота с этим токеном.
 
 ## Установка на другом Linux-компьютере
 
-Нужны Python 3.10+, Git и GitHub CLI (`gh auth login`, доступ к этому репозиторию).
+Нужны Python 3.10+, Git, OpenSSH client и GitHub CLI (`gh auth login`, доступ к этому репозиторию).
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.lock
 cp .env.example .env
-.venv/bin/python tools/install_cloudflared.py
 ```
 
 Заполните `.env`:
@@ -68,7 +67,7 @@ ALLOWED_ORIGINS=https://acerman-loxnezzz.github.io
 DATA_DIR=./data
 ```
 
-Секреты остаются только в `.env`, исключённом из Git и Docker-контекста. В браузере доступен только публичный адрес API. Установщик cloudflared скачивает официальный бинарный файл для Linux x86_64 в `.tools/` и проверяет SHA-256. Для другой ОС установите подходящий клиент отдельно; демонстрационный launcher использует Linux `fcntl`.
+Секреты остаются только в `.env`, исключённом из Git и Docker-контекста. В браузере доступен только публичный адрес API. Туннель работает через OpenSSH и localhost.run, отдельный аккаунт не нужен. При первом подключении SSH сохраняет ключ сервера в `data/tunnel_known_hosts`. Демонстрационный launcher использует Linux `fcntl`. Бесплатный домен может меняться также во время работы; launcher отслеживает смену адреса и перепубликует Pages.
 
 Если есть старые `orders.xlsx` и `user_reviews_history.json`, скопируйте их в `data/` **до** запуска. Новые заказы Mini App хранятся в `data/orders.sqlite3`, старые заказы текстового бота — в `data/orders.xlsx`. Для резервной копии остановите процессы и скопируйте целиком `data/`. В Git эти данные не попадают.
 
@@ -113,4 +112,4 @@ node --check mini-app/app.js
 
 Браузерная проверка проведена на ширине 390 px: оформление, ошибка отправки, восстановление адреса и корзины после перезагрузки, успешный повтор и просмотр заказа. В этом сценарии Telegram заменён тестовым транспортом; вымышленные заказы в настоящую группу не отправлялись. Реальный токен, группа и права администратора проверены через Telegram API.
 
-Документация: [Telegram Mini Apps](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app), [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages), [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+Документация: [Telegram Mini Apps](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app), [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages), [localhost.run Бесплатный туннельs](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
