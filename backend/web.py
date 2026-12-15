@@ -6,6 +6,7 @@ from .accounts import Accounts
 from .catalog import load_catalog
 from .config import ROOT, Settings
 from .orders import OrderError, OrderService
+from .reviews import Reviews
 from .telegram import TelegramGateway
 
 
@@ -17,6 +18,7 @@ def create_app(settings=None, gateway=None):
         settings.bot_token, settings.orders_chat_id))
     app.extensions["orders"] = service
     accounts = Accounts(service)
+    reviews = Reviews(service, settings.reviews_channel)
 
     def trusted_origin():
         origin = request.headers.get("Origin", "")
@@ -67,7 +69,15 @@ def create_app(settings=None, gateway=None):
 
     @app.get("/api/me")
     def profile():
-        return jsonify(account=accounts.profile(g.user))
+        account = accounts.profile(g.user)
+        account["review"] = reviews.get(g.user["id"])
+        return jsonify(account=account)
+
+    @app.post("/api/reviews")
+    def publish_review():
+        if not request.is_json:
+            return jsonify(error="Ожидается JSON."), 415
+        return jsonify(review=reviews.publish(g.user["id"], request.get_json()))
 
     @app.get("/api/courier/orders")
     def courier_orders():

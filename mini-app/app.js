@@ -35,7 +35,7 @@ let checkoutDraft = saved.checkoutDraft || null;
 let ordersError = "";
 let ordersLoading = false;
 let ordersLoaded = false;
-let review = saved.review || null;
+let reviewDraft = saved.review || null;
 let mode = saved.mode === "pickup" ? "pickup" : "delivery";
 let view = "shop";
 let category = "all";
@@ -60,7 +60,7 @@ const cartDialog = $("#cart-dialog");
 
 function save() {
   try {
-    localStorage.setItem(key, JSON.stringify({cart: Object.fromEntries(cart), review, mode, pendingSubmission, checkoutDraft, workspace}));
+    localStorage.setItem(key, JSON.stringify({cart: Object.fromEntries(cart), review: reviewDraft, mode, pendingSubmission, checkoutDraft, workspace}));
   } catch {
     // The current session still works if browser storage is unavailable.
   }
@@ -318,10 +318,10 @@ function syncCheckout() {
 
 async function api(path, options = {}) {
   const initData = telegram?.initData;
-  if (!initData) throw new Error("Чтобы отправить заказ, откройте магазин через Telegram-бота.");
+  if (!initData) throw new Error("Откройте магазин через Telegram-бота.");
   const apiBase = (window.KORZINKA_CONFIG?.apiBaseUrl || "").replace(/\/$/, "");
   if (!apiBase && location.hostname.endsWith(".github.io")) {
-    throw new Error("Оформление временно недоступно. Магазин ещё подключает приём заказов.");
+    throw new Error("Сервер магазина ещё не подключён. Попробуйте позже.");
   }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 45000);
@@ -341,6 +341,9 @@ async function api(path, options = {}) {
     if (error instanceof TypeError || error.name === "AbortError" || error instanceof SyntaxError) {
       if (path.startsWith("/api/courier")) {
         throw new Error("Нет ответа сервера. Проверьте раздел «Мои доставки» перед повторным действием.");
+      }
+      if (path === "/api/reviews") {
+        throw new Error("Нет ответа сервера. Текст остался в форме. Проверьте канал или повторите запрос.");
       }
       if (path === "/api/me") throw new Error("Не удалось связаться с магазином. Попробуйте войти ещё раз позже.");
       throw new Error("Нет ответа сервера. Корзина сохранена. Проверьте раздел «Заказы» и повторите отправку, не меняя корзину.");
@@ -464,33 +467,59 @@ $("#rating").addEventListener("change", event => {
 });
 
 function renderReview() {
-  $("#review-form").hidden = Boolean(review);
-  $("#reviews").innerHTML = review
-    ? '<article class="panel"><div class="review-score">' + icon("star") + '<strong>' + review.rating +
-      ' / 5</strong></div><p class="review-text">' + escape(review.text) + '</p></article>'
-    : "";
+  const review = account?.review;
+  $("#review-form").hidden = !account || Boolean(review);
+  const result = $("#reviews");
+  if (review?.status === "published") {
+    result.innerHTML = '<article class="panel"><p>Отзыв опубликован.</p><div class="review-score">' +
+      icon("star") + '<strong>' + escape(String(review.rating)) + ' / 5</strong></div>' +
+      '<p class="review-text">' + escape(review.text) + '</p></article>';
+  } else {
+    result.textContent = review ? "Публикация ещё не подтверждена. Проверьте канал отзывов или свяжитесь с магазином." :
+      account ? "" : "Чтобы оставить отзыв, войдите через Telegram.";
+  }
 }
 
-$("#review-form").addEventListener("submit", event => {
+$("#review-form").addEventListener("submit", async event => {
   event.preventDefault();
-  const values = new FormData(event.currentTarget);
+  const form = event.currentTarget;
+  const button = form.querySelector('[type="submit"]');
+  if (button.disabled || !account) return;
+  const values = new FormData(form);
   const text = String(values.get("review") || "").trim();
   if (!text) {
     $("#review-text").value = "";
     $("#review-text").reportValidity();
     return;
   }
-  review = {rating: Number(values.get("rating")), text};
+  const authorId = account.id;
+  const rating = Number(values.get("rating"));
+  const errorBox = $("#review-error");
+  errorBox.textContent = "";
+  reviewDraft = {rating, text};
   save();
-  renderReview();
-  announce("Отзыв сохранён на этом устройстве");
-  telegram?.HapticFeedback?.notificationOccurred("success");
+  button.disabled = true;
+  button.textContent = "Публикуем…";
+  try {
+    const {review} = await api("/api/reviews", {method: "POST", body: JSON.stringify({rating, text})});
+    if (account?.id !== authorId) return;
+    account.review = review;
+    reviewDraft = null;
+    form.reset();
+    save();
+    if (view === "reviews") renderReview();
+  } catch (error) {
+    if (account?.id === authorId) errorBox.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Опубликовать отзыв";
+  }
 });
 
 function bindAccountStorage(id) {
   if (storageOwner === id) return false;
   const migrating = storageOwner === null;
-  const guest = {cart: Object.fromEntries(cart), review, mode, pendingSubmission, checkoutDraft};
+  const guest = {cart: Object.fromEntries(cart), review: reviewDraft, mode, pendingSubmission, checkoutDraft};
   key = "korzinka-account-v1:" + id;
   const stored = load();
   saved = Object.keys(stored).length ? stored : migrating ? guest : {};
@@ -501,7 +530,11 @@ function bindAccountStorage(id) {
   }
   pendingSubmission = saved.pendingSubmission || null;
   checkoutDraft = saved.checkoutDraft || null;
-  review = saved.review || null;
+  reviewDraft = saved.review || null;
+  $("#review-text").value = reviewDraft?.text || "";
+  const draftRating = $(`#star-${Number(reviewDraft?.rating) || 5}`);
+  if (draftRating) draftRating.checked = true;
+  $("#review-error").textContent = "";
   mode = saved.mode === "pickup" ? "pickup" : "delivery";
   orders.length = 0;
   ordersLoaded = false;
@@ -558,6 +591,7 @@ async function refreshAccount() {
     const result = await api("/api/me");
     account = result.account;
     const changed = bindAccountStorage(account.id);
+    if (view === "reviews") renderReview();
     if (workspace === "courier" && !account.roles.includes("courier")) {
       setWorkspace("customer");
       setView("profile");

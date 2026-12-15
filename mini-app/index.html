@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="styles.css?v=7">
   <script defer src="catalog.js?v=2"></script>
   <script defer src="config.js?v=1"></script>
-  <script defer src="app.js?v=7"></script>
+  <script defer src="app.js?v=8"></script>
 </head>
 <body>
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -99,18 +99,19 @@
       <div id="orders"></div>
     </section>
     <section id="reviews-view" class="inner-view" hidden>
-      <h2>Отзывы</h2>
-      <p class="muted">Отзыв здесь сохраняется на устройстве. Для публикации в канале оставьте отзыв через чат бота.</p>
-      <form id="review-form" class="panel review-form">
+      <h2 id="reviews-title">Отзывы</h2>
+      <p class="muted" id="review-help">Оценка и текст будут опубликованы в канале отзывов. Один отзыв на аккаунт.</p>
+      <form id="review-form" class="panel review-form" method="post" action="/api/reviews" aria-labelledby="reviews-title" aria-describedby="review-help">
         <fieldset>
           <legend>Как вам магазин?</legend>
           <div class="stars" id="rating"></div>
         </fieldset>
         <label for="review-text">Ваш отзыв</label>
         <textarea id="review-text" name="review" placeholder="Что понравилось или что улучшить?" maxlength="1000" rows="4" required></textarea>
-        <button class="button primary" type="submit">Оставить отзыв</button>
+        <button class="button primary" type="submit">Опубликовать отзыв</button>
       </form>
-      <div id="reviews"></div>
+      <p id="review-error" role="alert"></p>
+      <div id="reviews" role="status"></div>
     </section>
   </main>
 

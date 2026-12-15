@@ -37,6 +37,8 @@ class OrderService:
             db.execute("""CREATE TABLE IF NOT EXISTS accounts (
                 telegram_id INTEGER PRIMARY KEY, first_name TEXT NOT NULL, last_name TEXT NOT NULL,
                 username TEXT NOT NULL, created REAL NOT NULL, last_seen REAL NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS mini_reviews (
+                user_id INTEGER PRIMARY KEY, rating INTEGER NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL)""")
 
     @contextmanager
     def connect(self):
