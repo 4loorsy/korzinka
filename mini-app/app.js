@@ -271,8 +271,9 @@ function renderSheet() {
         '"' + (index === rates.length - 1 ? " checked" : "") + '> ' + escape(rate.title) +
         '<strong>' + money(rate.price) + '</strong></label>').join("") + '</fieldset>' +
       '<p class="total-line">Итого <strong id="checkout-total"></strong></p>' +
-      '<p class="muted">Онлайн-оплата не выполняется.</p><p id="checkout-error" role="alert" tabindex="-1"></p>' +
-      '<button class="button primary" type="submit">Отправить заказ</button>' +
+      (account?.testPayments ? '<p class="muted">Тестовая оплата в Telegram. Деньги не списываются.</p>' : '') +
+      '<p id="checkout-error" role="alert" tabindex="-1"></p>' +
+      '<button class="button primary" type="submit">' + checkoutAction() + '</button>' +
       '<button class="text-button" type="button" data-return-cart>Вернуться к корзине</button></form>';
     const form = $("#checkout-form");
     if (checkoutDraft) {
@@ -295,8 +296,9 @@ function renderSheet() {
   const order = orders[0];
   title.textContent = "Заказ оформлен";
   content.innerHTML = '<div class="success-mark">' + icon("check") + '</div><p>Заказ № ' +
-    escape(order.id) + (order.mode === "pickup" ? ' оформлен на самовывоз.' : ' отправлен в Telegram магазину.') +
-    ' Онлайн-оплата не выполнялась.</p>' +
+    escape(order.id) + (order.status === "sent" || order.accepted ? (order.mode === "pickup" ?
+      ' оформлен на самовывоз.' : ' передан магазину.') : ' сохранён. Статус передачи указан в разделе «Заказы».') +
+    (order.paymentStatus === "test_paid" ? ' Тестовая оплата подтверждена.</p>' : '</p>') +
     (order.customerNotified === false ? '<p class="muted">Не удалось отправить копию вам в личный чат. Заказ сохранён в разделе «Заказы». Нажмите /start в боте для будущих уведомлений.</p>' : "") + '<div class="sheet-actions">' +
     '<button class="button primary" type="button" data-view="orders">Смотреть заказ ' + icon("arrow") +
     '</button></div>';
@@ -355,6 +357,27 @@ async function api(path, options = {}) {
   }
 }
 
+function checkoutAction() {
+  return account?.testPayments ? "Оплатить в Telegram" : "Отправить заказ";
+}
+
+async function confirmInvoice(order, invoiceUrl) {
+  if (invoiceUrl) {
+    if (typeof telegram?.openInvoice !== "function" || !telegram.isVersionAtLeast("6.1")) {
+      throw new Error("Обновите Telegram, чтобы открыть окно оплаты.");
+    }
+    const result = await new Promise(resolve => telegram.openInvoice(invoiceUrl, resolve));
+    if (result === "cancelled") throw new Error("Оплата отменена. Корзина сохранена.");
+    if (result === "failed") throw new Error("Telegram не подтвердил оплату. Проверьте раздел «Заказы».");
+  }
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const result = await api("/api/orders/" + encodeURIComponent(order.id));
+    if (result.order.paymentStatus === "test_paid") return result.order;
+    await new Promise(resolve => setTimeout(resolve, 750));
+  }
+  throw new Error("Ждём подтверждение Telegram. Проверьте раздел «Заказы» перед повторной оплатой.");
+}
+
 async function placeOrder(event) {
   event.preventDefault();
   if (paying || !cart.size) return;
@@ -373,12 +396,13 @@ async function placeOrder(event) {
   const errorBox = $("#checkout-error");
   errorBox.textContent = "";
   const payload = {
-    items: [...cart].map(([id, quantity]) => ({id, quantity})), mode,
+    items: [...cart].map(([id, quantity]) => ({id, quantity})), mode, paymentFlow: "telegram",
     shippingId: activeRate()?.id || null,
     address: Object.fromEntries(["postal", "city", "street"].map(name => [name, String(values.get(name) || "").trim()])),
   };
   // Reuse the key after network failures and page reloads, scoped to this Telegram user.
-  const fingerprint = JSON.stringify([telegram?.initDataUnsafe?.user?.id, payload]);
+  const fingerprint = JSON.stringify([telegram?.initDataUnsafe?.user?.id, {items: payload.items, mode: payload.mode,
+    shippingId: payload.shippingId, address: payload.address}]);
   if (pendingSubmission?.fingerprint !== fingerprint) {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     pendingSubmission = {fingerprint, key: [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("")};
@@ -391,9 +415,11 @@ async function placeOrder(event) {
   form.setAttribute("aria-busy", "true");
   button.textContent = "Отправляем заказ…";
   try {
-    const {order} = await api("/api/orders", {
+    const checkout = await api("/api/orders", {
       method: "POST", headers: {"Idempotency-Key": pendingSubmission.key}, body: JSON.stringify(payload),
     });
+    const order = checkout.order.status === "awaiting_payment"
+      ? await confirmInvoice(checkout.order, checkout.invoiceUrl) : checkout.order;
     orders.splice(0, orders.length, order, ...orders.filter(item => item.id !== order.id));
     cart.clear();
     pendingSubmission = null;
@@ -403,7 +429,7 @@ async function placeOrder(event) {
     renderTotals();
     sheetView = "success";
     renderSheet();
-    announce(order.mode === "pickup" ? "Заказ оформлен на самовывоз" : "Заказ отправлен магазину");
+    announce(order.paymentStatus === "test_paid" ? "Тестовая оплата подтверждена" : "Заказ оформлен");
     telegram?.HapticFeedback?.notificationOccurred("success");
     if (cartDialog.open) $("#sheet-content button").focus({preventScroll: true});
   } catch (error) {
@@ -413,7 +439,7 @@ async function placeOrder(event) {
     paying = false;
     form.removeAttribute("aria-busy");
     for (const [control, disabled] of controls) control.disabled = disabled;
-    button.textContent = "Отправить заказ";
+    button.textContent = checkoutAction();
   }
 }
 
@@ -431,10 +457,11 @@ function renderOrders() {
     order.items.map(item => escape(item.name) + ' × ' + item.quantity).join(", ") +
     '</p><p class="order-detail">' + escape(order.fulfillment) +
     (order.address ? " · " + escape(order.address) : "") + '</p><p class="order-detail"><strong>' +
-    money(order.amount) + '</strong> · не оплачен</p><p class="order-detail muted">' +
+    money(order.amount) + '</strong> · ' + (order.paymentStatus === "test_paid" ? "тестовая оплата" : "не оплачен") + '</p><p class="order-detail muted">' +
     (order.status === "completed" ? (order.mode === "pickup" ? "Заказ выдан" : "Заказ доставлен") :
       order.accepted ? "Заказ принят: " + escape(order.courier || "Курьер") :
-      order.status === "sent" ? (order.mode === "pickup" ? "Оформлен на самовывоз" : "Передан магазину") : "Отправка требует проверки. Уточните у магазина.") + '</p></article>').join("")
+      order.status === "sent" ? (order.mode === "pickup" ? "Оформлен на самовывоз" : "Передан магазину") :
+      order.status === "sending" ? "Передаём заказ магазину" : "Отправка требует проверки. Уточните у магазина.") + '</p></article>').join("")
     : ordersError ? "" : '<p class="message">Оформленные заказы появятся здесь.</p>');
 }
 
@@ -591,6 +618,8 @@ async function refreshAccount() {
   try {
     const result = await api("/api/me");
     account = result.account;
+    const submit = $("#checkout-form button[type=submit]");
+    if (submit && !paying) submit.textContent = checkoutAction();
     const changed = bindAccountStorage(account.id);
     if (view === "reviews") renderReview();
     if (workspace === "courier" && !account.roles.includes("courier")) {
@@ -676,7 +705,7 @@ function renderCourier() {
       '<p class="order-detail">Покупатель: ' + escape(customer.name || "Покупатель") + '</p>' +
       '<ul>' + order.items.map(item => '<li>' + escape(item.name) + ' × ' + item.quantity + '</li>').join('') + '</ul>' +
       '<p class="order-detail">' + escape(order.fulfillment) + (order.address ? ' · ' + escape(order.address) : '') + '</p>' +
-      '<p class="order-detail"><strong>' + money(order.amount) + '</strong> · не оплачен</p>' +
+      '<p class="order-detail"><strong>' + money(order.amount) + '</strong> · ' + (order.paymentStatus === "test_paid" ? "тестовая оплата" : "не оплачен") + '</p>' +
       (order.status === "sent" ? '<button class="button primary" type="button" data-courier-accept="' + escape(order.id) + '">Принять заказ</button>' :
         order.status === "accepted" ? '<button class="button primary" type="button" data-courier-complete="' + escape(order.id) + '">' +
           (order.mode === "pickup" ? 'Заказ выдан' : 'Заказ доставлен') + '</button>' : '') + '</article>';

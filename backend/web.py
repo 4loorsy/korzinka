@@ -7,6 +7,7 @@ from .catalog import load_catalog
 from .config import ROOT, Settings
 from .orders import OrderError, OrderService
 from .reviews import Reviews
+from .payments import MiniPayments
 from .telegram import TelegramGateway
 
 
@@ -19,6 +20,7 @@ def create_app(settings=None, gateway=None):
     app.extensions["orders"] = service
     accounts = Accounts(service)
     reviews = Reviews(service, settings.reviews_channel)
+    payments = MiniPayments(service, settings.provider_token)
 
     def trusted_origin():
         origin = request.headers.get("Origin", "")
@@ -70,6 +72,7 @@ def create_app(settings=None, gateway=None):
     @app.get("/api/me")
     def profile():
         account = accounts.profile(g.user)
+        account["testPayments"] = payments.enabled
         account["review"] = reviews.get(g.user["id"])
         return jsonify(account=account)
 
@@ -95,12 +98,22 @@ def create_app(settings=None, gateway=None):
         accounts.require_courier(g.user)
         return jsonify(order=service.complete(order_id, g.user["id"]))
 
+    @app.get("/api/orders/<order_id>")
+    def order_status(order_id):
+        return jsonify(order=service.get_for(g.user["id"], order_id))
+
     @app.post("/api/orders")
     def submit():
         if not request.is_json:
             return jsonify(error="Ожидается JSON."), 415
         accounts.remember(g.user)
-        order = service.submit(g.user, request.get_json(), request.headers.get("Idempotency-Key"))
+        key = request.headers.get("Idempotency-Key")
+        payload = request.get_json()
+        if payments.enabled:
+            if not isinstance(payload, dict) or payload.get("paymentFlow") != "telegram":
+                return jsonify(error="Переоткройте мини-апку в Telegram для оплаты заказа."), 409
+            return jsonify(payments.open(g.user, payload, key)), 201
+        order = service.submit(g.user, payload, key)
         return jsonify(order=order), 201
 
     @app.get("/")

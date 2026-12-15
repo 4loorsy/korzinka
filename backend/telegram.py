@@ -36,8 +36,9 @@ class TelegramGateway:
                  f"Покупатель: {name} ({username}), ID {user['id']}", "", "Товары:"]
         lines += [f"{n}. {p['name']} — {p['quantity']} × {p['price']} ₽ = {p['quantity'] * p['price']} ₽"
                   for n, p in enumerate(order["items"], 1)]
+        payment = "тестовая оплата подтверждена" if order.get("paymentStatus") == "test_paid" else "не оплачен"
         lines += ["", f"Товары: {order['subtotal']} ₽", f"Доставка: {order['shipping']} ₽",
-                  f"Итого: {order['amount']} ₽", "Оплата: не оплачен",
+                  f"Итого: {order['amount']} ₽", f"Оплата: {payment}",
                   f"Получение: {order['fulfillment']}", f"Адрес: {order['address'] or 'Самовывоз'}"]
         text = "\n".join(lines)
         if len(text.encode("utf-16-le")) // 2 > 4096:

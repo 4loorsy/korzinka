@@ -9,6 +9,7 @@ from datetime import datetime
 import json
 import os
 from backend.config import Settings
+from backend.payments import PREFIX
 
 settings = Settings.from_env()
 
@@ -1074,7 +1075,7 @@ def shipping(shipping_query):
     last_shipping_queries[shipping_query.from_user.id] = shipping_query
 
 
-@bot.pre_checkout_query_handler(func=lambda query: True)
+@bot.pre_checkout_query_handler(func=lambda query: not query.invoice_payload.startswith(PREFIX))
 def checkout(pre_checkout_query):
     print(pre_checkout_query)
     bot.answer_pre_checkout_query(
@@ -1085,7 +1086,8 @@ def checkout(pre_checkout_query):
     )
 
 
-@bot.message_handler(content_types=['successful_payment'])
+@bot.message_handler(content_types=['successful_payment'],
+                     func=lambda message: not message.successful_payment.invoice_payload.startswith(PREFIX))
 def successful_payment(message):
     payment_info = message.successful_payment
     user_info = message.from_user

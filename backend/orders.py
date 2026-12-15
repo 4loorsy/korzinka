@@ -30,9 +30,11 @@ class OrderService:
             db.execute("CREATE INDEX IF NOT EXISTS orders_user_date ON orders(user_id, created)")
             columns = {row[1] for row in db.execute("PRAGMA table_info(orders)")}
             for name, definition in (("courier_id", "INTEGER"), ("completed", "REAL"),
-                                     ("customer_json", "TEXT NOT NULL DEFAULT '{}'")):
+                                     ("customer_json", "TEXT NOT NULL DEFAULT '{}'"),
+                                     ("payment_query", "TEXT"), ("payment_charge", "TEXT")):
                 if name not in columns:
                     db.execute(f"ALTER TABLE orders ADD COLUMN {name} {definition}")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS orders_charge ON orders(payment_charge) WHERE payment_charge IS NOT NULL")
             db.execute("CREATE INDEX IF NOT EXISTS orders_courier ON orders(courier_id, status)")
             db.execute("""CREATE TABLE IF NOT EXISTS accounts (
                 telegram_id INTEGER PRIMARY KEY, first_name TEXT NOT NULL, last_name TEXT NOT NULL,
@@ -54,16 +56,25 @@ class OrderService:
     def public(row):
         order = json.loads(row["payload"])
         order.update(status=row["status"], accepted=bool(row["courier"]), courier=row["courier"])
+        if row["status"] == "awaiting_payment" and row["payment_query"]:
+            order["paymentPending"] = True
         order["completedAt"] = int(row["completed"] * 1000) if row["completed"] else None
         return order
 
     def list_for(self, user_id):
         with self.connect() as db:
-            rows = db.execute("SELECT * FROM orders WHERE user_id=? AND status != 'failed' ORDER BY created DESC LIMIT 100",
+            rows = db.execute("SELECT * FROM orders WHERE user_id=? AND status NOT IN ('failed', 'awaiting_payment') ORDER BY created DESC LIMIT 100",
                               (user_id,)).fetchall()
         return [self.public(row) for row in rows]
 
-    def submit(self, user, payload, request_key):
+    def get_for(self, user_id, order_id):
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM orders WHERE user_id=? AND id=?", (user_id, order_id)).fetchone()
+        if not row:
+            raise OrderError("Заказ не найден.", 404)
+        return self.public(row)
+
+    def submit(self, user, payload, request_key, invoice=False):
         if not isinstance(request_key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{16,80}", request_key):
             raise OrderError("Некорректный ключ заказа.")
         try:
@@ -79,8 +90,10 @@ class OrderService:
             if row:
                 if row["request_json"] != canonical:
                     raise OrderError("Этот ключ уже относится к другому заказу.", 409)
-                if row["status"] in ("sent", "accepted", "completed"):
+                if invoice or row["status"] in ("sent", "accepted", "completed"):
                     return self.public(row)
+                if row["status"] == "awaiting_payment" or row["payment_charge"]:
+                    raise OrderError("У заказа уже есть счёт Telegram.", 409)
                 if row["status"] in ("sending", "uncertain"):
                     raise OrderError(f"Отправка заказа № {row['id']} требует проверки. Посмотрите чат бота или уточните у магазина; не оформляйте его повторно.", 409)
                 order = json.loads(row["payload"])
@@ -93,17 +106,25 @@ class OrderService:
                 order = dict(validated, id=secrets.token_hex(6), date=int(now * 1000))
                 db.execute("""INSERT INTO orders
                            (id, user_id, request_key, request_json, payload, status, created, customer_json)
-                           VALUES (?, ?, ?, ?, ?, 'sending', ?, ?)""",
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                            (order["id"], user["id"], request_key, canonical,
-                            json.dumps(order, ensure_ascii=False), now, json.dumps(user, ensure_ascii=False)))
+                            json.dumps(order, ensure_ascii=False), "awaiting_payment" if invoice else "sending",
+                            now, json.dumps(user, ensure_ascii=False)))
+                if invoice:
+                    return dict(order, status="awaiting_payment")
             if order["mode"] == "pickup":
                 db.execute("UPDATE orders SET status='sent' WHERE id=?", (order["id"],))
+        return self.dispatch(order, user)
+
+    def dispatch(self, order, user):
+        paid = order.get("paymentStatus") == "test_paid"
         if order["mode"] == "delivery":
             try:
                 message_id = self.gateway.send_order(order, user)
             except TelegramRejected as exc:
                 with self.connect() as db:
-                    db.execute("UPDATE orders SET status='failed' WHERE id=?", (order["id"],))
+                    db.execute("UPDATE orders SET status=? WHERE id=?",
+                               ("dispatch_failed" if paid else "failed", order["id"]))
                 raise OrderError(str(exc), 502) from None
             except TelegramUncertain:
                 with self.connect() as db:
@@ -118,7 +139,7 @@ class OrderService:
         notified = self.gateway.notify(user["id"],
             f"Заказ № {order['id']} {confirmation}.\n"
             + "\n".join(f"{p['name']} × {p['quantity']}" for p in order["items"])
-            + f"\nИтого: {order['amount']} ₽. Не оплачен.\n"
+            + f"\nИтого: {order['amount']} ₽. " + ("Тестовая оплата подтверждена.\n" if paid else "Не оплачен.\n")
             + f"{order['fulfillment']}. {order['address']}")
         with self.connect() as db:
             row = db.execute("SELECT * FROM orders WHERE id=?", (order["id"],)).fetchone()
