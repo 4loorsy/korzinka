@@ -48,6 +48,7 @@ def test_legacy_cart_invoice_totals_payload_and_payment(legacy, delivery):
         bot.bot.answer_shipping_query.assert_called_once()
     msg.successful_payment = NS(total_amount=26000 if delivery else 23000, currency="RUB",
         invoice_payload=args[3], shipping_option_id=shipping_id)
+    bot.bot.send_message.reset_mock()
     bot.successful_payment(msg)
     assert bot.user_carts[42] == []
     assert 42 not in bot.pending_orders
@@ -56,9 +57,11 @@ def test_legacy_cart_invoice_totals_payload_and_payment(legacy, delivery):
     assert rows[1][2] == product["label"] + " (2 шт.)"
     assert rows[1][3] == (260 if delivery else 230)
     assert rows[1][4] == ("Обычная доставка" if delivery else "Самовывоз")
-    assert bot.bot.send_message.call_args.args[0] == "-100123"
     if delivery:
+        assert bot.bot.send_message.call_args.args[0] == "-100123"
         assert "Тестовая 1" in rows[1][5]
+    else:
+        bot.bot.send_message.assert_not_called()
 
 
 def test_empty_cart_never_sends_invoice(legacy):

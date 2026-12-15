@@ -96,24 +96,27 @@ class OrderService:
                            VALUES (?, ?, ?, ?, ?, 'sending', ?, ?)""",
                            (order["id"], user["id"], request_key, canonical,
                             json.dumps(order, ensure_ascii=False), now, json.dumps(user, ensure_ascii=False)))
-        try:
-            message_id = self.gateway.send_order(order, user)
-        except TelegramRejected as exc:
+            if order["mode"] == "pickup":
+                db.execute("UPDATE orders SET status='sent' WHERE id=?", (order["id"],))
+        if order["mode"] == "delivery":
+            try:
+                message_id = self.gateway.send_order(order, user)
+            except TelegramRejected as exc:
+                with self.connect() as db:
+                    db.execute("UPDATE orders SET status='failed' WHERE id=?", (order["id"],))
+                raise OrderError(str(exc), 502) from None
+            except TelegramUncertain:
+                with self.connect() as db:
+                    db.execute("UPDATE orders SET status='uncertain' WHERE id=? AND courier IS NULL", (order["id"],))
+                    row = db.execute("SELECT * FROM orders WHERE id=?", (order["id"],)).fetchone()
+                if row["status"] in ("accepted", "completed"):
+                    return self.public(row)
+                raise OrderError(f"Telegram не подтвердил отправку заказа № {order['id']}. Проверьте чат бота и уточните у магазина; не оформляйте повторно.", 409) from None
             with self.connect() as db:
-                db.execute("UPDATE orders SET status='failed' WHERE id=?", (order["id"],))
-            raise OrderError(str(exc), 502) from None
-        except TelegramUncertain:
-            with self.connect() as db:
-                db.execute("UPDATE orders SET status='uncertain' WHERE id=? AND courier IS NULL", (order["id"],))
-                row = db.execute("SELECT * FROM orders WHERE id=?", (order["id"],)).fetchone()
-            if row["status"] in ("accepted", "completed"):
-                return self.public(row)
-            raise OrderError(f"Telegram не подтвердил отправку заказа № {order['id']}. Проверьте чат бота и уточните у магазина; не оформляйте повторно.", 409) from None
-        with self.connect() as db:
-            db.execute("UPDATE orders SET status=CASE WHEN courier IS NULL THEN 'sent' WHEN completed IS NOT NULL THEN 'completed' ELSE 'accepted' END, message_id=? WHERE id=?", (message_id, order["id"]))
-        # A blocked private chat must not lose an order already delivered to staff.
+                db.execute("UPDATE orders SET status=CASE WHEN courier IS NULL THEN 'sent' WHEN completed IS NOT NULL THEN 'completed' ELSE 'accepted' END, message_id=? WHERE id=?", (message_id, order["id"]))
+        confirmation = "оформлен на самовывоз" if order["mode"] == "pickup" else "передан магазину"
         notified = self.gateway.notify(user["id"],
-            f"Заказ № {order['id']} передан магазину.\n"
+            f"Заказ № {order['id']} {confirmation}.\n"
             + "\n".join(f"{p['name']} × {p['quantity']}" for p in order["items"])
             + f"\nИтого: {order['amount']} ₽. Не оплачен.\n"
             + f"{order['fulfillment']}. {order['address']}")
@@ -126,9 +129,9 @@ class OrderService:
             raise OrderError("Выберите доступные заказы или свои доставки.")
         with self.connect() as db:
             if scope == "available":
-                rows = db.execute("SELECT * FROM orders WHERE status='sent' AND courier IS NULL ORDER BY created LIMIT 100").fetchall()
+                rows = db.execute("SELECT * FROM orders WHERE status='sent' AND courier IS NULL AND json_extract(payload, '$.mode') IS NOT 'pickup' ORDER BY created LIMIT 100").fetchall()
             else:
-                rows = db.execute("SELECT * FROM orders WHERE courier_id=? AND status IN ('accepted', 'completed') ORDER BY created DESC LIMIT 100", (user_id,)).fetchall()
+                rows = db.execute("SELECT * FROM orders WHERE courier_id=? AND status IN ('accepted', 'completed') AND json_extract(payload, '$.mode') IS NOT 'pickup' ORDER BY created DESC LIMIT 100", (user_id,)).fetchall()
         return [self.for_courier(row) for row in rows]
 
     def for_courier(self, row):
@@ -149,7 +152,7 @@ class OrderService:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
-            if not row:
+            if not row or self.public(row).get("mode") == "pickup":
                 raise OrderError("Заказ не найден.", 404)
             if from_chat and row["message_id"] is not None and row["message_id"] != message_id:
                 raise OrderError("Сообщение заказа не совпадает.", 409)
@@ -185,7 +188,7 @@ class OrderService:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM orders WHERE id=? AND courier_id=?", (order_id, user_id)).fetchone()
-            if not row:
+            if not row or self.public(row).get("mode") == "pickup":
                 raise OrderError("Заказ не найден среди ваших доставок.", 404)
             if row["status"] == "completed":
                 return self.for_courier(row)

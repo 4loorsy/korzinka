@@ -1117,26 +1117,27 @@ def successful_payment(message):
             addr = user_ship_query.shipping_address
             delivery_address = f"{addr.country_code}, {addr.post_code}, {addr.city}, {addr.state}, {addr.street_line1}"
 
-    text = (
-        f"📦 Новый заказ от {name} (@{username}):\n"
-        f"🛒 Товары: {order_info}\n"
-        f"💰 Стоимость: {total_amount / 100} {currency}\n"
-        f"🚚 Способ получения: {shipping_title}\n"
-        f"📍 Адрес: {delivery_address}\n"
-    )
-
-    safe_username = sanitize_text(username, 15)
     order_id = str(abs(hash(f"{order_info}_{datetime.now().timestamp()}")))[:8]
-    callback_data = f"accept|{safe_username}|{order_id}"[:64]
+    if shipping_option_id:
+        text = (
+            f"📦 Новый заказ от {name} (@{username}):\n"
+            f"🛒 Товары: {order_info}\n"
+            f"💰 Стоимость: {total_amount / 100} {currency}\n"
+            f"🚚 Способ получения: {shipping_title}\n"
+            f"📍 Адрес: {delivery_address}\n"
+        )
 
-    keyboard = types.InlineKeyboardMarkup()
-    accept_button = types.InlineKeyboardButton(
-        text="✅ Принять заказ",
-        callback_data=callback_data
-    )
-    keyboard.add(accept_button)
+        safe_username = sanitize_text(username, 15)
+        callback_data = f"accept|{safe_username}|{order_id}"[:64]
 
-    bot.send_message(group_id, text, reply_markup=keyboard)
+        keyboard = types.InlineKeyboardMarkup()
+        accept_button = types.InlineKeyboardButton(
+            text="✅ Принять заказ",
+            callback_data=callback_data
+        )
+        keyboard.add(accept_button)
+
+        bot.send_message(group_id, text, reply_markup=keyboard)
 
     now = datetime.now()
     workbook = load_workbook(excel_file)

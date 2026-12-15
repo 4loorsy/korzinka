@@ -110,13 +110,28 @@ def test_invalid_orders_are_not_sent(setup, body):
     assert not gateway.sent
 
 
-def test_pickup_has_no_delivery_fee_and_private_failure_is_nonfatal(setup):
+def test_pickup_is_saved_without_sending_to_couriers(setup):
     app, gateway, _ = setup
+    gateway.couriers.add(77)
     gateway.can_notify = False
-    response = submit(app.test_client(), payload(mode="pickup", address=None))
+    client = app.test_client()
+    pickup = payload(mode="pickup", address=None)
+    response = submit(client, pickup)
     assert response.status_code == 201
-    assert response.json["order"]["amount"] == 230
-    assert response.json["order"]["customerNotified"] is False
+    order = response.json["order"]
+    assert order["amount"] == 230
+    assert order["customerNotified"] is False
+    assert not gateway.sent
+    customer = {"X-Telegram-Init-Data": signed()}
+    courier = {"X-Telegram-Init-Data": signed(77)}
+    assert client.get("/api/orders", headers=customer).json["orders"][0]["id"] == order["id"]
+    assert client.get("/api/courier/orders", headers=courier).json["orders"] == []
+    assert client.post(f"/api/courier/orders/{order['id']}/accept", headers=courier).status_code == 404
+    assert app.extensions["orders"].accept(order["id"], "Курьер", 101) is None
+    assert submit(client, pickup).json["order"]["id"] == order["id"]
+    assert len(gateway.notifications) == 1
+    assert "самовывоз" in gateway.notifications[0][1]
+    assert not gateway.sent
 
 
 def test_explicit_rejection_can_retry_but_does_not_confirm(setup):

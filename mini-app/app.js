@@ -271,7 +271,7 @@ function renderSheet() {
         '"' + (index === rates.length - 1 ? " checked" : "") + '> ' + escape(rate.title) +
         '<strong>' + money(rate.price) + '</strong></label>').join("") + '</fieldset>' +
       '<p class="total-line">Итого <strong id="checkout-total"></strong></p>' +
-      '<p class="muted">Заказ будет отправлен в Telegram магазину. Онлайн-оплата не выполняется.</p><p id="checkout-error" role="alert" tabindex="-1"></p>' +
+      '<p class="muted">Онлайн-оплата не выполняется.</p><p id="checkout-error" role="alert" tabindex="-1"></p>' +
       '<button class="button primary" type="submit">Отправить заказ</button>' +
       '<button class="text-button" type="button" data-return-cart>Вернуться к корзине</button></form>';
     const form = $("#checkout-form");
@@ -295,8 +295,9 @@ function renderSheet() {
   const order = orders[0];
   title.textContent = "Заказ оформлен";
   content.innerHTML = '<div class="success-mark">' + icon("check") + '</div><p>Заказ № ' +
-    escape(order.id) + ' отправлен в Telegram магазину. Онлайн-оплата не выполнялась.</p>' +
-    (order.customerNotified === false ? '<p class="muted">Не удалось отправить копию вам в личный чат. Заказ уже получен магазином. Нажмите /start в боте для будущих уведомлений.</p>' : "") + '<div class="sheet-actions">' +
+    escape(order.id) + (order.mode === "pickup" ? ' оформлен на самовывоз.' : ' отправлен в Telegram магазину.') +
+    ' Онлайн-оплата не выполнялась.</p>' +
+    (order.customerNotified === false ? '<p class="muted">Не удалось отправить копию вам в личный чат. Заказ сохранён в разделе «Заказы». Нажмите /start в боте для будущих уведомлений.</p>' : "") + '<div class="sheet-actions">' +
     '<button class="button primary" type="button" data-view="orders">Смотреть заказ ' + icon("arrow") +
     '</button></div>';
 }
@@ -402,7 +403,7 @@ async function placeOrder(event) {
     renderTotals();
     sheetView = "success";
     renderSheet();
-    announce("Заказ отправлен магазину");
+    announce(order.mode === "pickup" ? "Заказ оформлен на самовывоз" : "Заказ отправлен магазину");
     telegram?.HapticFeedback?.notificationOccurred("success");
     if (cartDialog.open) $("#sheet-content button").focus({preventScroll: true});
   } catch (error) {
@@ -433,7 +434,7 @@ function renderOrders() {
     money(order.amount) + '</strong> · не оплачен</p><p class="order-detail muted">' +
     (order.status === "completed" ? (order.mode === "pickup" ? "Заказ выдан" : "Заказ доставлен") :
       order.accepted ? "Заказ принят: " + escape(order.courier || "Курьер") :
-      order.status === "sent" ? "Передан магазину" : "Отправка требует проверки. Уточните у магазина.") + '</p></article>').join("")
+      order.status === "sent" ? (order.mode === "pickup" ? "Оформлен на самовывоз" : "Передан магазину") : "Отправка требует проверки. Уточните у магазина.") + '</p></article>').join("")
     : ordersError ? "" : '<p class="message">Оформленные заказы появятся здесь.</p>');
 }
 
