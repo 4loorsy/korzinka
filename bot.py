@@ -888,7 +888,7 @@ def publish_review_to_channel(user_data):
 def start(m):
     keyb = types.ReplyKeyboardMarkup(resize_keyboard=True)
     if settings.mini_app_url and m.chat.type == "private":
-        keyb.add(types.KeyboardButton("Открыть магазин", web_app=types.WebAppInfo(settings.mini_app_url)))
+        keyb.add(types.KeyboardButton("Открыть магазин"))
     keyb.add(types.KeyboardButton("О нас"))
     keyb.add(types.KeyboardButton("Купить продукты с доставкой"))
     keyb.add(types.KeyboardButton("Купить продукты с самовывозом"))
@@ -905,6 +905,12 @@ def command_pay(ma):
     user_id = ma.from_user.id
     current_state = get_user_state(user_id)
     text_in = ma.text
+
+    if text_in == "Открыть магазин" and ma.chat.type == "private" and settings.mini_app_url:
+        shop = types.InlineKeyboardMarkup()
+        shop.add(types.InlineKeyboardButton("Войти в магазин", web_app=types.WebAppInfo(settings.mini_app_url)))
+        bot.send_message(ma.chat.id, "Откройте магазин кнопкой под этим сообщением.", reply_markup=shop)
+        return
 
     # --- Оставление отзыва ---
     if current_state == UserState.WAITING_REVIEW_TEXT:

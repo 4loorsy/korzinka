@@ -887,32 +887,24 @@ for (const dialog of document.querySelectorAll("dialog")) {
   }
 }
 
-if (/tgWebApp/.test(location.hash + location.search)) {
-  const script = document.createElement("script");
-  script.src = "https://telegram.org/js/telegram-web-app.js";
-  script.onload = () => {
-    telegram = window.Telegram?.WebApp;
-    if (!telegram) return;
-    syncTelegramColors();
-    telegram.ready();
-    telegram.expand();
-    if (telegram.isVersionAtLeast("6.1")) {
-      telegram.BackButton.onClick(() => {
-        const dialog = document.querySelector("dialog[open]");
-        if (dialog) dialog.close();
-        else setView(workspace === "courier" ? "courier" : "shop");
-      });
-    }
-    syncBack();
-    refreshAccount();
-    if (view === "orders") refreshOrders();
-  };
-  script.onerror = () => {
-    accountError = "Не удалось подключиться к Telegram. Откройте магазин заново.";
-    renderProfile();
-    announce(accountError);
-  };
-  document.head.append(script);
+const webApp = window.Telegram?.WebApp;
+if (webApp?.initData || webApp?.platform && webApp.platform !== "unknown") {
+  telegram = webApp;
+  syncTelegramColors();
+  telegram.ready();
+  telegram.expand();
+  if (telegram.isVersionAtLeast("6.1")) {
+    telegram.BackButton.onClick(() => {
+      const dialog = document.querySelector("dialog[open]");
+      if (dialog) dialog.close();
+      else setView(workspace === "courier" ? "courier" : "shop");
+    });
+  }
+  syncBack();
+  if (telegram.initData) refreshAccount();
+  else accountError = "Закройте это окно и откройте «Магазин» через синюю кнопку в меню бота или «Войти в магазин» под сообщением.";
+} else if (/tgWebApp/.test(location.hash + location.search)) {
+  accountError = "Не удалось подключиться к Telegram. Закройте и откройте магазин снова.";
 }
 
 updateMode(mode, false);

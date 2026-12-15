@@ -28,7 +28,7 @@ class Settings:
             raise RuntimeError("Заполните BOT_TOKEN и ORDERS_CHAT_ID в .env")
         data_dir = Path(os.environ.get("DATA_DIR", str(ROOT / "data"))).resolve()
         data_dir.mkdir(parents=True, exist_ok=True)
-        url = os.environ.get("MINI_APP_URL", "").strip().rstrip("/")
+        url = os.environ.get("MINI_APP_URL", "").strip()
         if url and (urlparse(url).scheme != "https" or not urlparse(url).netloc):
             raise RuntimeError("MINI_APP_URL должен быть полным HTTPS-адресом")
         origins = set(filter(None, (part.strip().rstrip("/") for part in os.environ.get("ALLOWED_ORIGINS", "").split(","))))

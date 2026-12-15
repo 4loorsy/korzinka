@@ -1,5 +1,6 @@
 """Legacy chat purchases run offline; Telegram and payment calls are mocked."""
 import importlib.util
+import json
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 
@@ -74,3 +75,19 @@ def test_review_history_is_persistent_and_separate(legacy):
     legacy.mark_user_as_reviewed(42)
     assert legacy.has_user_reviewed(42)
     assert not legacy.has_user_reviewed(43)
+
+
+def test_shop_launch_uses_inline_button_with_authentication(legacy, monkeypatch):
+    from dataclasses import replace
+
+    shop_url = "https://example.com/mini-app/"
+    monkeypatch.setattr(legacy, "settings", replace(legacy.settings, mini_app_url=shop_url))
+    msg = message()
+    msg.chat.type = "private"
+    legacy.start(msg)
+    keyboard = json.loads(legacy.bot.send_message.call_args.kwargs["reply_markup"].to_json())["keyboard"]
+    assert keyboard[0] == [{"text": "Открыть магазин"}]
+    msg.text = "Открыть магазин"
+    legacy.command_pay(msg)
+    inline = json.loads(legacy.bot.send_message.call_args.kwargs["reply_markup"].to_json())["inline_keyboard"]
+    assert inline[0][0]["web_app"]["url"] == shop_url
